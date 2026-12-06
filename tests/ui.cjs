@@ -19,7 +19,7 @@ const settingsFixture=JSON.parse(require('child_process').execFileSync('python3'
    if(op==='session_play'&&window.sessionFailure){setTimeout(()=>window.nativeReply(id,{ok:false,error:window.sessionFailure}),0);return;}
    if(op==='client_start'||op==='session_play')window.clientActive=true;
    if(op==='native_state')result={alive:true,installed:true,status:'Realm runtime ready',version:'0.2.16',free_bytes:24*1073741824,...window.nativeReport};
-   if(op==='client_native_state')result={alive:!!window.clientActive,display_ready:!!window.clientActive,installed:true,status:'TazUO is ready to launch.',launch:{sdl_graphics:window.graphicsReport}};
+   if(op==='client_native_state')result={alive:!!window.clientActive,display_ready:!!window.clientActive,installed:true,status:'TazUO is ready to launch.',launch:{sdl_graphics:window.graphicsReport,companion:window.companionReport}};
    if(op==='state')result={running:false,ready:false,build:{revision:'916d1ec666376ef44366c986befa3200deb93eb0',ref:'main'},server_source:window.serverSource||null,client:{executable:'Client/TazUO.exe',architecture:'x64',dotnet_version:'10.0.0'},jobs:[],...window.realmReport};
    if(op==='state')result.jobs=[...result.jobs,...window.mockJobs];
    if(op==='backups')result={entries:window.backupReport,total_bytes:window.backupReport.reduce((sum,entry)=>sum+entry.bytes,0)};
@@ -91,7 +91,7 @@ const settingsFixture=JSON.parse(require('child_process').execFileSync('python3'
  await page.screenshot({path:'ui-reports/realm-landscape.png',fullPage:true});
  await page.locator('[data-tab="client"]').click();
  if(await page.locator('#client-options').evaluate(node=>node.open))throw Error('Client options must start collapsed');
- if(!await page.evaluate(()=>['renderer','resolution','presentation','dirty-regions','fps','gump-space','audio','audio-driver','smooth-audio','client-acceleration','frame-budget','map-metadata-cache','music-cache','sdl-graphics-fixes','render-trace','managed-diagnostics','cold-trace'].every(id=>document.getElementById(id).closest('#client-options'))))throw Error('Client controls escaped the options dropdown');
+ if(!await page.evaluate(()=>['renderer','resolution','presentation','companion-enabled','companion-vitals','companion-page','companion-hz','dirty-regions','fps','gump-space','audio','audio-driver','smooth-audio','client-acceleration','frame-budget','map-metadata-cache','music-cache','sdl-graphics-fixes','render-trace','managed-diagnostics','cold-trace'].every(id=>document.getElementById(id).closest('#client-options'))))throw Error('Client controls escaped the options dropdown');
  await page.locator('#client-options > summary').click();
  await page.locator('[data-action="controller_open"]').click();
  if(!await page.evaluate(()=>window.calls.some(c=>c.op==='controller_open')))throw Error('Controller action not connected');
@@ -107,6 +107,16 @@ const settingsFixture=JSON.parse(require('child_process').execFileSync('python3'
  if(await page.locator('#cold-trace').isChecked())throw Error('Cold-load diagnostics must default off');
  if(await page.locator('#managed-diagnostics').isChecked())throw Error('Managed diagnostics must default off');
  if(await page.locator('#sdl-graphics-fixes').isChecked())throw Error('FEX must start with original graphics libraries');
+ if(await page.locator('#companion-enabled').isChecked()||await page.locator('#companion-fields').isVisible()||await page.locator('#companion-page').isEnabled())throw Error('The Thor companion must require explicit opt-in');
+ if(!await page.evaluate(()=>{const v=options();return v.companion_enabled===false&&v.companion_vitals===true&&v.companion_hz===5&&v.companion_page==='map';}))throw Error('Incorrect companion defaults');
+ await page.locator('#companion-enabled').check();
+ if(!await page.locator('#companion-fields').isVisible()||!await page.locator('#companion-vitals').isEnabled())throw Error('Enabling the companion did not reveal its controls');
+ await page.evaluate(async()=>{window.companionReport={requested:true,active:true};await refresh();});
+ await page.waitForFunction(()=>document.getElementById('companion-status').textContent.includes('enabled the companion'));
+ await page.evaluate(async()=>{window.companionReport={requested:true,active:false};await refresh();});
+ await page.waitForFunction(()=>document.getElementById('companion-status').textContent.includes('unavailable'));
+ await page.locator('#companion-enabled').uncheck();
+ if(await page.locator('#companion-fields').isVisible()||await page.locator('#companion-hz').isEnabled())throw Error('Disabling the companion must hide and disable its settings');
  await page.evaluate(async()=>{window.graphicsReport={active_version:'3.4.16',action:'updated_known_tazuo_5.2_pair'};await refresh();});
  await page.waitForFunction(()=>document.getElementById('sdl-graphics-status').textContent.includes('3.4.16 active'));
  await page.evaluate(async()=>{window.graphicsReport={active_version:'3.2.27 (TazUO 5.2)',action:'restored_original',original_for_diagnostics:true};await refresh();});
@@ -120,6 +130,7 @@ const settingsFixture=JSON.parse(require('child_process').execFileSync('python3'
  if(await page.locator('#cold-trace').isChecked()||await page.locator('#render-trace').isChecked()||await page.locator('#managed-diagnostics').isChecked()||await page.locator('#sdl-graphics-fixes').isChecked())throw Error('Legacy runtime experiments must reset');
  if(await page.locator('#fps').inputValue()!=='30')throw Error('Old transport-only 60 target must migrate to cooler default');
  if(await page.locator('#audio').isChecked()||await page.locator('#presentation').inputValue()!=='native_surface'||!await page.locator('#gump-space').isChecked())throw Error('Upgrade must preserve unrelated options');
+ if(await page.locator('#companion-enabled').isChecked())throw Error('An older launch preference opted into the second screen');
  await page.locator('#resolution').selectOption('800x600');
  if(await page.locator('#gump-space').isChecked())throw Error('Other resolutions must opt out of fixed layout');
  await page.locator('#gump-space').check();
@@ -130,11 +141,18 @@ const settingsFixture=JSON.parse(require('child_process').execFileSync('python3'
  if(!await page.locator('#gump-space').isChecked())throw Error('Layout selection did not persist');
  await page.locator('[data-action="client_start"]').click();await page.waitForTimeout(50);
  if(!await page.evaluate(()=>window.calls.some(c=>c.op==='client_start'&&c.args.runtime_backend==='fex-arm64ec-1'&&c.args.cold_trace===false&&c.args.managed_diagnostics===false&&c.args.render_trace===false&&c.args.sdl_graphics_fixes===false&&c.args.audio_driver==='wasapi'&&c.args.proot_acceleration===true&&c.args.music_cache===true&&c.args.frame_budget===true&&c.args.map_metadata_cache===true&&c.args.smooth_audio===true&&c.args.dirty_regions===true)))throw Error('Default options missing from native launch');
+ if(!await page.evaluate(()=>window.calls.some(c=>c.op==='client_start'&&c.args.companion_enabled===false)))throw Error('Unexpected default second-screen request');
+ await page.locator('#companion-enabled').check();
+ await page.locator('#companion-page').selectOption('skills');
+ await page.locator('#companion-hz').selectOption('2');
+ await page.locator('#companion-vitals').uncheck();
+ if(!await page.locator('#gump-space').isChecked()||await page.locator('#resolution').inputValue()!=='1280x720')throw Error('The companion changed the game viewport');
  await page.locator('#fps').selectOption('60');
  await page.locator('#audio-driver').selectOption('directsound');
  await page.locator('#client-acceleration').uncheck();
  await page.locator('#music-cache').uncheck();
  await page.locator('#frame-budget').uncheck();
+ if(!await page.locator('#companion-status').textContent().then(t=>t.includes('Smooth world loading'))||!await page.locator('#companion-enabled').isChecked())throw Error('Missing second-screen dependency message or settings changed automatically');
  await page.locator('#map-metadata-cache').uncheck();
  await page.locator('#smooth-audio').uncheck();
  await page.locator('#dirty-regions').uncheck();
@@ -151,8 +169,10 @@ const settingsFixture=JSON.parse(require('child_process').execFileSync('python3'
  if(!await page.locator('#cold-trace').isChecked())throw Error('Cold-load timing choice did not persist');
  if(await page.locator('#map-metadata-cache').isChecked())throw Error('Map metadata comparison choice did not persist');
  if(!await page.locator('#render-trace').isChecked())throw Error('Render trace choice did not persist');
+ if(!await page.locator('#companion-enabled').isChecked()||!await page.locator('#companion-fields').isVisible()||await page.locator('#companion-page').inputValue()!=='skills'||await page.locator('#companion-vitals').isChecked()||await page.locator('#companion-hz').inputValue()!=='2')throw Error('Second-screen choices did not persist');
  await page.locator('[data-action="client_start"]').click();await page.waitForTimeout(50);
  if(!await page.evaluate(()=>window.calls.some(c=>c.op==='client_start'&&c.args.runtime_backend==='fex-arm64ec-1'&&c.args.cold_trace===true&&c.args.managed_diagnostics===true&&c.args.render_trace===true&&c.args.sdl_graphics_fixes===false&&c.args.audio_driver==='directsound'&&c.args.proot_acceleration===false&&c.args.music_cache===false&&c.args.frame_budget===false&&c.args.map_metadata_cache===false&&c.args.smooth_audio===false&&c.args.dirty_regions===false)))throw Error('Selected options missing from native launch');
+ if(!await page.evaluate(()=>window.calls.some(c=>c.op==='client_start'&&c.args.companion_enabled===true&&c.args.companion_page==='skills'&&c.args.companion_vitals===false&&c.args.companion_hz===2)))throw Error('Selected companion options missing from native launch');
  if(!await page.evaluate(()=>JSON.parse(localStorage.getItem('launch')).gump_space))throw Error('Launch option missing');
  await page.screenshot({path:'ui-reports/client-landscape.png',fullPage:true});
  await page.setViewportSize({width:412,height:915});await page.screenshot({path:'ui-reports/client-phone.png',fullPage:true});
@@ -172,6 +192,7 @@ const settingsFixture=JSON.parse(require('child_process').execFileSync('python3'
  if(!await page.locator('[data-action="session_cancel"]').isEnabled()||!await page.locator('[data-action="session_cancel"]').isVisible())throw Error('Launch cancellation is unavailable while Play owns the session');
  if(await page.evaluate(()=>window.calls.some(c=>c.op==='server_start'||c.op==='client_start')))throw Error('UI dispatched competing native startup');
  if(!await page.evaluate(()=>window.calls.some(c=>c.op==='session_play'&&c.args.runtime_backend==='fex-arm64ec-1'&&c.args.display_fps===60&&c.args.smooth_audio===false&&c.args.dirty_regions===false)))throw Error('Play did not preserve selected launch options');
+ if(!await page.evaluate(()=>window.calls.some(c=>c.op==='session_play'&&c.args.companion_enabled===true&&c.args.companion_hz===2&&c.args.frame_budget===false)))throw Error('Play changed the companion or world loading preferences');
  await page.evaluate(()=>{window.holdSession=false;window.nativeReport={session_busy:false};window.nativeReply(window.heldSession,{ok:true,result:{message:'Your world is ready.'}});});
  await page.waitForFunction(()=>!document.querySelector('[data-action="session_play"]').disabled);
  // Failed prerequisites reveal the right setup section and never try to open a display.
@@ -234,6 +255,7 @@ const settingsFixture=JSON.parse(require('child_process').execFileSync('python3'
  await page.locator('[data-action="session_backup"]').click();
  await page.waitForFunction(()=>document.getElementById('notice').textContent.includes('app copy was kept'));
  if(!await page.evaluate(()=>{const backup=window.calls.find(call=>call.op==='session_backup'),exported=window.calls.find(call=>call.op==='export');return backup?.args.ui.launch.display_fps===60&&backup.args.ui.source.source==='custom'&&backup.args.ui.source.ref==='custom-branch'&&exported?.args.path==='exports/memento-session-1.zip';}))throw Error('Complete session backup missed source/launch preferences or export');
+ if(!await page.evaluate(()=>window.calls.some(c=>c.op==='session_backup'&&c.args.ui.launch.companion_enabled===true&&c.args.ui.launch.companion_page==='skills'&&c.args.ui.launch.companion_vitals===false&&c.args.ui.launch.companion_hz===2)))throw Error('Complete backups must include the companion preferences');
  if(await page.locator('#session-backup-list .backup-card').count()!==1)throw Error('Cancelled export lost the complete session backup link');
  await page.evaluate(()=>window.exportFailure='');
  await page.locator('#session-backup-list').getByRole('button',{name:'Export',exact:true}).click();
@@ -266,6 +288,7 @@ const settingsFixture=JSON.parse(require('child_process').execFileSync('python3'
  if(!await page.evaluate(()=>window.calls.some(call=>call.op==='session_restore'&&call.args.file==='85e774ed-5192-4fd2-a402-19a9d1ae0f45.zip'&&call.args.ui.source.source==='custom'&&call.args.ui.launch.display_fps===60)))throw Error('Restore did not pass current preferences for the pre-restore snapshot');
  if(await page.locator('#source-kind').inputValue()!=='fork'||await page.locator('#source-ref').inputValue()!=='restored-tag'||await page.locator('#custom-source').isVisible())throw Error('Complete session restore lost source preferences');
  if(await page.locator('#renderer').inputValue()!=='virgl'||await page.locator('#resolution').inputValue()!=='1024x768'||await page.locator('#fps').inputValue()!=='30'||!await page.locator('#audio').isChecked())throw Error('Complete session restore lost launch preferences');
+ if(await page.locator('#companion-enabled').isChecked()||await page.locator('#companion-page').inputValue()!=='map'||!await page.locator('#companion-vitals').isChecked()||await page.locator('#companion-hz').inputValue()!=='5')throw Error('An older backup retained second-screen settings from the previous session');
  if(await page.evaluate(()=>window.calls.filter(call=>call.op==='settings_read').length)<=settingsReadsBeforeSessionRestore)throw Error('Complete session restore kept stale server settings');
  if(!await page.evaluate(()=>localStorage.getItem('session-ui-revision')==='restored-ui-1'&&JSON.parse(localStorage.getItem('realm-source')).ref==='restored-tag'&&JSON.parse(localStorage.getItem('launch')).renderer==='virgl'))throw Error('Restored UI preferences did not persist');
  await page.waitForFunction(()=>document.querySelectorAll('#session-backup-list .backup-card').length===2);
@@ -280,17 +303,21 @@ const settingsFixture=JSON.parse(require('child_process').execFileSync('python3'
   if(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1))throw Error(tab+' overflows 360px viewport with source/session controls');
  }
  // A recovered native transaction applies its saved preferences once, preserving later edits.
- await page.addInitScript(()=>{window.sessionUiPreferences={ui:{launch:{renderer:'software',resolution:'800x600',display_fps:30,audio:false,gump_space:false},source:{source:'upstream',ref:'recovered-tag'}},revision:'recovered-ui-2'};});
+ await page.addInitScript(()=>{window.sessionUiPreferences={ui:{launch:{renderer:'software',resolution:'800x600',display_fps:30,audio:false,gump_space:false,companion_enabled:true,companion_page:'journal',companion_vitals:false,companion_hz:2},source:{source:'upstream',ref:'recovered-tag'}},revision:'recovered-ui-2'};});
  await page.reload();
  await page.waitForFunction(()=>localStorage.getItem('session-ui-revision')==='recovered-ui-2');
  if(await page.locator('#source-ref').inputValue()!=='recovered-tag'||await page.locator('#renderer').inputValue()!=='software')throw Error('Recovered native session restore did not apply its UI preferences');
+ if(!await page.evaluate(()=>{const v=options();return v.companion_enabled===true&&v.companion_page==='journal'&&v.companion_vitals===false&&v.companion_hz===2&&v.gump_space===false;}))throw Error('Recovered session lost the saved companion options');
  await page.locator('[data-tab="journal"]').click();await page.waitForFunction(()=>document.querySelectorAll('#session-backup-list .backup-card').length===2);
  if(!await page.locator('#session-backup-list .exported').count())throw Error('Reopening the app lost complete session export status');
  await page.locator('[data-tab="realm"]').click();
  await page.locator('#realm-setup').evaluate(node=>node.open=true);await page.locator('#source-ref').fill('after-recovery');
  await page.locator('[data-tab="client"]').click();await page.locator('#client-options > summary').click();await page.locator('#renderer').selectOption('virgl');
+ if(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1))throw Error('Expanded companion options overflow a 360px screen');
+ await page.locator('#companion-page').selectOption('status');
  await page.reload();
  if(await page.locator('#source-ref').inputValue()!=='after-recovery'||await page.locator('#renderer').inputValue()!=='virgl')throw Error('Native restore preference revision overwrote later user edits');
+ if(await page.locator('#companion-page').inputValue()!=='status')throw Error('Recovered session overwrote a later second-screen edit');
  await page.locator('[data-tab="realm"]').click();
  // Cancel Play uses the dedicated shutdown action while ordinary mutations stay locked.
  await page.evaluate(()=>{window.holdSession=true;window.nativeReport={alive:true,session_busy:false};window.realmReport={running:false,ready:false,jobs:[]};window.mockJobs=[];});
@@ -302,6 +329,6 @@ const settingsFixture=JSON.parse(require('child_process').execFileSync('python3'
  await page.locator('[data-tab="client"]').click();await page.screenshot({path:'ui-reports/client-phone-collapsed.png',fullPage:true});
  if(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1))throw Error('Collapsed client view overflows phone viewport');
  if(errors.length)throw Error(errors.join('\n'));
- console.log('Client options, guarded Play, source selection and offline compile, save-data backups, complete session backup/restore and recovery, settings, and 360px/phone/landscape layouts passed');
+ console.log('Client options, Thor second screen preferences, guarded Play, source selection and offline compile, save-data backups, complete session backup/restore and recovery, settings, and 360px/phone/landscape layouts passed');
  await browser.close();
 })().catch(e=>{console.error(e);process.exit(1)});

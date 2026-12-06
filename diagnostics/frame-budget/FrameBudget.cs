@@ -16,8 +16,8 @@ namespace Memento
         internal bool network, valid;
     }
 
-    // Main-thread boundaries only: no background worker, debugger, graphics
-    // calls, stack walking, or per-packet logging. One summary per five seconds.
+    // Timing stays on the game thread. The optional companion separately
+    // publishes read-only snapshots, without using the diagnostics log.
     public static class FrameBudget
     {
         public const int Update = 0, Network = 1, Scene = 2, Load = 3, Audio = 4, Fill = 5,
@@ -45,7 +45,13 @@ namespace Memento
             internal readonly int[] gc = { GC.CollectionCount(0), GC.CollectionCount(1), GC.CollectionCount(2) };
         }
         static State Current => state ??= new State();
-        public static void Announce() { Write("FRAME_BUDGET_ACTIVE revision=2 budget_ms=5 packet_limit=1000 load_boundaries=true"); ColdTrace.Announce(); }
+        static Companion companion;
+        public static void Announce()
+        {
+            Write("FRAME_BUDGET_ACTIVE revision=2 budget_ms=5 packet_limit=1000 load_boundaries=true");
+            ColdTrace.Announce();
+            companion ??= Companion.TryStart();
+        }
         // The parser supplies the actual queue origin. Plugin packets can be
         // dispatched inside a network scope, so scope depth cannot identify it.
         // Retain only the ID and timing, never packet bytes or a handler object.
@@ -119,6 +125,7 @@ namespace Memento
             ColdTrace.EndStage(stage, elapsed);
             s.calls[stage]++; s.total[stage] += elapsed; s.max[stage] = Math.Max(s.max[stage], elapsed);
             if (stage != Update) return;
+            companion?.OnUpdate(now);
             if (s.nextReport == 0) { s.nextReport = now + 5 * Stopwatch.Frequency; return; }
             if (now < s.nextReport) return;
             s.nextReport = now + 5 * Stopwatch.Frequency;

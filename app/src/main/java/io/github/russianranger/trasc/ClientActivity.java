@@ -18,6 +18,7 @@ public final class ClientActivity extends Activity {
     private ControllerManager controller;
     private ClientView display;
     private NativePresentation nativeDisplay;
+    private CompanionDisplays companion;
     private volatile boolean nativeActive;
     private String presentationFallback="";
     private TextView status,layerBanner;
@@ -37,10 +38,11 @@ public final class ClientActivity extends Activity {
             JSONObject state=runtime.state(),launch=state.optJSONObject("launch");
             String phase=launch==null?runtime.status:launch.optString("phase").replace('_',' ');
             if(!runtime.alive())phase="Client stopped · return to Client tab to launch again";
+            String companionNote=companion==null?"":companion.clientStatus(launch);
             if(launch!=null&&launch.has("error"))phase=launch.optString("error");
             if(displayError!=null&&(launch==null||!launch.has("error")))phase=displayError;
             status.setText(phase+(launch!=null&&launch.optBoolean("native_loaded")?" · native dinput8 loaded":"")+
-                (launch!=null&&launch.optBoolean("system_dinput8_loaded")?" · system DirectInput loaded":"")+"\nLayer "+controller.layerLabel()+display.measure(launch));
+                (launch!=null&&launch.optBoolean("system_dinput8_loaded")?" · system DirectInput loaded":"")+"\nLayer "+controller.layerLabel()+display.measure(launch)+companionNote);
             if(launch!=null&&launch.has("error")&&!failureShown&&hasWindowFocus()&&!isFinishing()) {
                 failureShown=true;controller.capture(false);display.input.releaseAll();setMenuOpen(true);
                 new AlertDialog.Builder(ClientActivity.this).setTitle(launch.optBoolean("client_started")?"Client stopped unexpectedly":"Client startup failed").setMessage(launch.optString("error"))
@@ -71,6 +73,10 @@ public final class ClientActivity extends Activity {
         menu=new LinearLayout(this);menu.setOrientation(LinearLayout.VERTICAL);menu.setPadding(dp(12),dp(8),dp(12),dp(12));
         menu.setBackground(panelBackground(0xd010191c));menu.setOnClickListener(v->{});
         addMenuButton("Back to Launcher Menu",v->finish());
+        if(runtime.companionEnabled){
+            Button toggle=addMenuButton("Show second screen",null);
+            companion=new CompanionDisplays(this,runtime,toggle);
+        }
         if(coldTrace)addMenuButton("Mark test phase",v->markTestPhase());
         addMenuButton("Keyboard",v->textDialog());
         addMenuButton("Controller mappings",v->controllerDialog());
@@ -113,7 +119,7 @@ public final class ClientActivity extends Activity {
     private void showLayer(int index,String name){handler.removeCallbacks(hideLayer);layerBanner.animate().cancel();layerBanner.setText("Layer "+index+" · "+name);layerBanner.setAlpha(1f);handler.postDelayed(hideLayer,1500);}
     private int dp(int value){return Math.round(value*getResources().getDisplayMetrics().density);}
     private GradientDrawable panelBackground(int color){GradientDrawable background=new GradientDrawable();background.setColor(color);background.setCornerRadius(0);background.setStroke(dp(2),0xff9f7738);return background;}
-    private void addMenuButton(String title,View.OnClickListener action){Button button=new Button(this);button.setText(title);button.setAllCaps(false);button.setTextColor(Color.WHITE);button.setMinHeight(dp(48));button.setBackground(new RippleDrawable(ColorStateList.valueOf(0x44ffffff),panelBackground(0x18ffffff),null));button.setOnClickListener(action);LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(-1,dp(48));params.topMargin=dp(4);menu.addView(button,params);}
+    private Button addMenuButton(String title,View.OnClickListener action){Button button=new Button(this);button.setText(title);button.setAllCaps(false);button.setTextColor(Color.WHITE);button.setMinHeight(dp(48));button.setBackground(new RippleDrawable(ColorStateList.valueOf(0x44ffffff),panelBackground(0x18ffffff),null));button.setOnClickListener(action);LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(-1,dp(48));params.topMargin=dp(4);menu.addView(button,params);return button;}
     private void immersive(){
         if(Build.VERSION.SDK_INT>=30){
             getWindow().setDecorFitsSystemWindows(false);
@@ -193,8 +199,9 @@ public final class ClientActivity extends Activity {
     @Override public boolean dispatchGenericMotionEvent(MotionEvent event){return gameInputActive()&&controller!=null&&controller.motion(event)||super.dispatchGenericMotionEvent(event);}
     @Override public void onBackPressed(){if(display.hasPointerCapture()){display.releasePointerCapture();setMenuOpen(true);return;}if(menuOpen)setMenuOpen(false);else super.onBackPressed();}
     @Override public void onWindowFocusChanged(boolean focus){super.onWindowFocusChanged(focus);if(focus&&!keyboardOpen)immersive();if(controller!=null)controller.capture(gameInputActive());if(!focus&&display!=null){cancelCommand();}}
-    @Override protected void onPause(){cancelCommand();if(controller!=null)controller.capture(false);if(display!=null)display.input.releaseAll();super.onPause();}
-    @Override protected void onDestroy(){cancelCommand();handler.removeCallbacksAndMessages(null);if(layerBanner!=null)layerBanner.animate().cancel();if(controller!=null)controller.close();if(nativeDisplay!=null)nativeDisplay.close();if(display!=null)display.close();super.onDestroy();}
+    @Override protected void onResume(){super.onResume();if(companion!=null)companion.resume();}
+    @Override protected void onPause(){if(companion!=null)companion.pause();cancelCommand();if(controller!=null)controller.capture(false);if(display!=null)display.input.releaseAll();super.onPause();}
+    @Override protected void onDestroy(){if(companion!=null)companion.pause();cancelCommand();handler.removeCallbacksAndMessages(null);if(layerBanner!=null)layerBanner.animate().cancel();if(controller!=null)controller.close();if(nativeDisplay!=null)nativeDisplay.close();if(display!=null)display.close();super.onDestroy();}
 
     private final class ClientView extends View implements RfbConnection.Screen {
         private final Object pixelsLock=new Object();

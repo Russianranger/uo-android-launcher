@@ -5,7 +5,35 @@ const readActions=new Set(['read_log','export_logs','controller_open','client_vi
 function call(operation,args={}){return new Promise((resolve,reject)=>{const id=String(++sequence);pending.set(id,{resolve,reject});if(window.Memento)Memento.call(id,operation,JSON.stringify(args));else{pending.delete(id);reject(new Error('Open this screen inside UO Memento Mobile.'));}});}
 window.nativeReply=(id,value)=>{const p=pending.get(id);if(!p)return;pending.delete(id);value.ok?p.resolve(value.result):p.reject(new Error(value.error));};
 function notice(text,error=false){$('notice').textContent=text;$('notice').classList.toggle('error',error);}
-function options(mode='client'){return{runtime_backend:'fex-arm64ec-1',pacing_revision:1,mode,renderer:$('renderer').value,resolution:$('resolution').value,presentation_mode:$('presentation').value,dirty_regions:$('dirty-regions').checked,display_fps:Number($('fps').value),audio:$('audio').checked,smooth_audio:$('smooth-audio').checked,music_cache:$('music-cache').checked,frame_budget:$('frame-budget').checked,map_metadata_cache:$('map-metadata-cache').checked,audio_driver:$('audio-driver').value,proot_acceleration:$('client-acceleration').checked,gump_space:$('gump-space').checked,managed_diagnostics:$('managed-diagnostics').checked,render_trace:$('render-trace').checked,sdl_graphics_fixes:$('sdl-graphics-fixes').checked,cold_trace:$('cold-trace').checked};}
+function companionOptions(){
+    return {
+        companion_enabled:$('companion-enabled').checked,
+        companion_page:$('companion-page').value,
+        companion_vitals:$('companion-vitals').checked,
+        companion_hz:Number($('companion-hz').value)
+    };
+}
+function renderCompanion(){
+    const enabled=$('companion-enabled').checked;
+    $('companion-fields').hidden=!enabled;
+    for(const id of ['companion-page','companion-vitals','companion-hz'])$(id).disabled=!enabled;
+    const status=$('companion-status'),last=clientState.launch?.companion;
+    let message='';
+    if(enabled&&!$('frame-budget').checked)message='Turn on Smooth world loading below and restart the client to use the second screen.';
+    else if(enabled&&last?.requested)message=last.active?'The last launch enabled the companion data feed.':'The companion data feed was unavailable on the last launch.';
+    status.hidden=!message;
+    status.classList.toggle('not-exported',!$('frame-budget').checked||!last?.active);
+    if(status.textContent!==message)status.textContent=message;
+}
+function applyCompanionOptions(value){
+    // An older session backup never opted in, even if the current session did.
+    $('companion-enabled').checked=value?.companion_enabled===true;
+    $('companion-page').value=['map','status','skills','journal'].includes(value?.companion_page)?value.companion_page:'map';
+    $('companion-vitals').checked=value?.companion_vitals!==false;
+    $('companion-hz').value=value?.companion_hz===2?'2':'5';
+    renderCompanion();
+}
+function options(mode='client'){return{...companionOptions(),runtime_backend:'fex-arm64ec-1',pacing_revision:1,mode,renderer:$('renderer').value,resolution:$('resolution').value,presentation_mode:$('presentation').value,dirty_regions:$('dirty-regions').checked,display_fps:Number($('fps').value),audio:$('audio').checked,smooth_audio:$('smooth-audio').checked,music_cache:$('music-cache').checked,frame_budget:$('frame-budget').checked,map_metadata_cache:$('map-metadata-cache').checked,audio_driver:$('audio-driver').value,proot_acceleration:$('client-acceleration').checked,gump_space:$('gump-space').checked,managed_diagnostics:$('managed-diagnostics').checked,render_trace:$('render-trace').checked,sdl_graphics_fixes:$('sdl-graphics-fixes').checked,cold_trace:$('cold-trace').checked};}
 try{const v=JSON.parse(localStorage.getItem('launch')||'{}');if(['wasapi','directsound'].includes(v.audio_driver))$('audio-driver').value=v.audio_driver;$('client-acceleration').checked=v.proot_acceleration!==false;$('music-cache').checked=v.music_cache!==false;$('frame-budget').checked=v.frame_budget!==false;$('map-metadata-cache').checked=v.map_metadata_cache!==false;$('smooth-audio').checked=v.smooth_audio!==false;$('dirty-regions').checked=v.dirty_regions!==false;}catch(_){}
 function saveOptions(){localStorage.setItem('launch',JSON.stringify(options()));}
 try{const v=JSON.parse(localStorage.getItem('launch')||'{}');for(const [key,id]of[['renderer','renderer'],['resolution','resolution'],['presentation_mode','presentation'],['display_fps','fps']])if(v[key]&&(key!=='renderer'||v.runtime_backend==='fex-arm64ec-1')&&(key!=='display_fps'||v.pacing_revision===1))$(id).value=v[key];if(typeof v.audio==='boolean')$('audio').checked=v.audio;}catch(_){}
@@ -14,6 +42,11 @@ try{const v=JSON.parse(localStorage.getItem('launch')||'{}');$('render-trace').c
 try{const v=JSON.parse(localStorage.getItem('launch')||'{}');$('managed-diagnostics').checked=v.runtime_backend==='fex-arm64ec-1'&&v.managed_diagnostics===true;}catch(_){}
 try{const v=JSON.parse(localStorage.getItem('launch')||'{}');$('sdl-graphics-fixes').checked=v.runtime_backend==='fex-arm64ec-1'&&v.sdl_graphics_fixes===true;}catch(_){}
 try{const v=JSON.parse(localStorage.getItem('launch')||'{}');$('cold-trace').checked=v.runtime_backend==='fex-arm64ec-1'&&v.cold_trace===true;}catch(_){}
+try{applyCompanionOptions(JSON.parse(localStorage.getItem('launch')||'{}'));}catch(_){applyCompanionOptions({});}
+for(const id of ['companion-enabled','companion-page','companion-vitals','companion-hz']){
+    $(id).addEventListener('change',()=>{renderCompanion();saveOptions();});
+}
+$('frame-budget').addEventListener('change',renderCompanion);
 $('gump-space').addEventListener('change',()=>{if($('gump-space').checked)$('resolution').value='1280x720';saveOptions();});
 $('resolution').addEventListener('change',()=>{if($('resolution').value!=='1280x720')$('gump-space').checked=false;saveOptions();});
 for(const id of['renderer','presentation','dirty-regions','fps','audio','audio-driver','smooth-audio','client-acceleration','frame-budget','map-metadata-cache','music-cache','sdl-graphics-fixes','render-trace','managed-diagnostics','cold-trace'])$(id).addEventListener('change',saveOptions);
@@ -81,6 +114,7 @@ async function refresh(){
         badge('runtime-badge',nativeState.installing?'RUNTIME INSTALLING':nativeState.alive?'RUNTIME READY':'RUNTIME OFF',nativeState.alive,nativeState.installing);
         badge('client-badge',clientState.display_ready?'CLIENT READY':clientState.alive?'CLIENT STARTING':'CLIENT OFF',clientState.display_ready,clientState.alive&&!clientState.display_ready);
         $('client-status').textContent=clientState.launch?.error||(clientState.alive?(clientState.launch?.phase||clientState.status):clientState.status);
+        renderCompanion();
         const frame=clientState.launch?.frame_budget;
         $('frame-budget-status').textContent=frame?(frame.active?'World loading pacing active (last launch).':frame.action==='unchanged_unrecognized_client'?'This client version was left as imported.':'Original world loading behavior (last launch).'):'';
         const mapMetadata=clientState.launch?.map_metadata_cache;

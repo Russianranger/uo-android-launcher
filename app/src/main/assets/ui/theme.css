@@ -26,3 +26,11 @@ dialog::backdrop{background:#08060dcc}dialog p{overflow-wrap:anywhere;font-size:
 #session-restore-status{padding:12px;border-left:3px solid var(--gold);background:#17131e}#session-restore-status.error{border-color:#d98374;color:#ffd0ba}
 #server-source-info,#offline-source-status{overflow-wrap:anywhere}
 @media(max-width:650px){.scene-card{min-height:170px;background-position:35% 20%}.scene-card h2{font-size:24px}.setting-grid{grid-template-columns:1fr}.setting-field{padding:12px}.editor-actions button{width:100%;margin-right:0}.session-panel>.actions .danger{flex:1}.backup-card .actions{display:flex;flex-wrap:wrap}.backup-card button{flex:1}dialog{padding:18px}}
+#companion-options{background:#17131ebf;border:1px solid var(--edge);padding:8px 14px 14px;margin:16px 0}
+#companion-options .check{margin:0;min-height:48px;justify-content:space-between;font-size:14px}
+#companion-options .check input{flex:none;width:26px;height:26px;margin:0}
+#companion-options #companion-label{color:var(--gold);font-size:16px;font-weight:700}
+#companion-options p{margin:0}
+#companion-options #companion-status{margin-top:8px}
+#companion-options .settings{grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr))}
+#companion-options .settings label{min-width:0}

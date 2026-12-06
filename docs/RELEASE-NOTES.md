@@ -1,3 +1,9 @@
+# UO Memento Mobile 0.2.23 — Thor companion test
+
+An optional lower-screen display adds a touch map, persistent vitals, character status and effects, skills with session changes, and the recent in-game journal. Turn it on in Client → Client options with Smooth world loading enabled. The gear menu hides or shows the display during play. No new Realm build or graphics changes are needed.
+
+The separate UO Memento Thor trial uses a distinct package and does not replace the signed Recovery app. Follow [the session-copy and test instructions](UO-Memento-Mobile-0.2.23-Instructions.txt). Hardware acceptance is pending.
+
 # UO Memento Mobile 0.2.22 — Official release
 
 0.2.22 fixes runtime extraction on devices that deny hard-link creation, adds upstream/fork/custom Realm source selection and offline server compilation, and adds complete session backup and restore in Journal. The accepted Wine/FEX archive, application/signing identity, startup fixes, native rendering, audio, controls and tested map-loading optimization are retained.

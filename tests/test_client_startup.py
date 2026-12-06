@@ -87,6 +87,47 @@ class StartupTests(unittest.TestCase):
         self.assertTrue(supervisor.status['sdl_graphics']['original_for_diagnostics'])
         self.assertEqual(supervisor.status['sdl_graphics']['action'],'restored_original')
 
+    def test_companion_is_opt_in_per_launch_only_and_never_enters_setup_or_reports(self):
+        token = "6b" * 16
+        opts = dict(self.request, companion_enabled=True, companion_hz=2, companion_session=token)
+        injection = dict(MEMENTO_COMPANION_FILE="D:\\untrusted", MEMENTO_COMPANION_SESSION=token,
+                         MEMENTO_COMPANION_HZ="50")
+        with patch.dict(runner.os.environ, injection):
+            supervisor = runner.Supervisor(opts)
+            supervisor.status["frame_budget"] = {"active": True}
+            game = supervisor.client_environment()
+            self.assertTrue(supervisor.status["companion"]["active"])
+            self.assertEqual(game["MEMENTO_COMPANION_SESSION"], token)
+            self.assertEqual(game["MEMENTO_COMPANION_FILE"], r"Z:\session\companion.json")
+            self.assertEqual(game["MEMENTO_COMPANION_HZ"], "2")
+            self.assertFalse(set(injection).intersection(supervisor.setup_environment()))
+            self.assertFalse(set(injection).intersection(supervisor.dotnet_environment("test.log")))
+            supervisor.update("client_running")
+            for report in ("client-state.json", "client-compatibility.json"):
+                self.assertNotIn(token, (runner.LOGS / report).read_text())
+            for changes in ({"mode": "desktop"}, {"runtime_backend": "box64"},
+                            {"companion_enabled": False}, {"companion_enabled": "yes"},
+                            {"companion_session": "../bad"}, {"companion_hz": 30}):
+                s = runner.Supervisor(dict(opts, **changes))
+                s.status["frame_budget"] = {"active": True}
+                self.assertFalse(set(injection).intersection(s.client_environment()), changes)
+                self.assertFalse(s.status["companion"]["active"])
+            for req in (self.request, opts):
+                s = runner.Supervisor(req)
+                self.assertFalse(set(injection).intersection(s.client_environment()))
+                self.assertFalse(s.status["companion"]["active"])
+                self.assertEqual(s.status["companion"]["requested"], req is opts)
+
+    def test_companion_files_removed_on_shutdown(self):
+        s = runner.Supervisor(self.request)
+        paths = [runner.SESSION / leaf for leaf in
+                 ("companion.visible", "companion.json", "companion.json.abc.tmp")]
+        for file in paths:
+            file.write_text("ephemeral")
+        with patch.object(runner.subprocess, "run"):
+            s.stop()
+        self.assertFalse(any(p.exists() for p in paths))
+
     def test_frame_budget_hook_composes_only_in_client_environment(self):
         supervisor=runner.Supervisor(self.request);supervisor.root=runner.SESSION
         supervisor.status['frame_budget']={'active':True}

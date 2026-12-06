@@ -1,15 +1,18 @@
 plugins { id 'com.android.application' }
+// A separately installable test build must never impersonate a signed Recovery update.
+def thorTrial = providers.gradleProperty('thorTrial').orNull == 'true'
 android {
     namespace 'io.github.russianranger.trasc'
     buildFeatures { buildConfig true }
     compileSdk 35
     defaultConfig {
         // Separate identity preserves the original installation after its CI key was lost.
-        applicationId 'io.github.russianranger.uomemento.recovery'
+        applicationId (thorTrial ? 'io.github.russianranger.uomemento.thor' : 'io.github.russianranger.uomemento.recovery')
+        manifestPlaceholders = [launcherLabel: thorTrial ? 'UO Memento Thor' : 'UO Memento Mobile']
         minSdk 26
         targetSdk 35
-        versionCode 38
-        versionName '0.2.22'
+        versionCode 39
+        versionName '0.2.23'
         ndk { abiFilters 'arm64-v8a' }
     }
     buildTypes { release { minifyEnabled false } }

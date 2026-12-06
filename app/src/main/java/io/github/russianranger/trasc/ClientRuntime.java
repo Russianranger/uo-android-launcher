@@ -18,6 +18,9 @@ final class ClientRuntime {
     final RuntimeManager server;
     final File root,client,prefix,run,tmp,dotnet;
     volatile boolean busy;
+    // These describe the running client. A settings edit only applies on the next launch.
+    volatile boolean companionEnabled, companionVitals = true;
+    volatile String companionPage = "map", companionSession = "";
     volatile String status="Install the FEX client runtime to use the new engine.";
     private volatile Process process;
     private GraphicsBridge graphics;
@@ -93,6 +96,13 @@ final class ClientRuntime {
             request.put("dirty_regions",options.optBoolean("dirty_regions",true));
             boolean fexOptions=RUNTIME_ID.equals(options.optString("runtime_backend"));
             request.put("runtime_backend",RUNTIME_ID);
+            companionEnabled = mode.equals("client") && fexOptions && Boolean.TRUE.equals(options.opt("companion_enabled"));
+            String page = options.optString("companion_page", "map");
+            companionPage = Arrays.asList("map", "skills", "status", "journal").contains(page) ? page : "map";
+            companionVitals = options.optBoolean("companion_vitals", true);
+            companionSession = companionEnabled ? UUID.randomUUID().toString().replace("-", "") : "";
+            request.put("companion_enabled", companionEnabled).put("companion_page", companionPage)
+                    .put("companion_vitals", companionVitals).put("companion_hz", options.optInt("companion_hz") == 2 ? 2 : 5);
             request.put("managed_diagnostics",fexOptions&&options.optBoolean("managed_diagnostics",false));
             request.put("render_trace",fexOptions&&options.optBoolean("render_trace",false));
             request.put("sdl_graphics_fixes",fexOptions&&options.optBoolean("sdl_graphics_fixes",false));
@@ -106,7 +116,10 @@ final class ClientRuntime {
             File backend=new File(server.home,"client-backend");backend.mkdirs();
             for(String name:ClientRuntimeAssets.FILES)try(InputStream in=context.getAssets().open(name)){RuntimeManager.copy(in,new File(backend,name));}
             new File(backend,"x11-frame-bridge").setExecutable(true,true);
-            RuntimeManager.write(new File(run,"request.json"),request.toString());
+            // The per-launch ID and character snapshots never enter the portable launcher options.
+            JSONObject launchRequest = new JSONObject(request.toString());
+            if (companionEnabled) launchRequest.put("companion_session", companionSession);
+            RuntimeManager.write(new File(run,"request.json"),launchRequest.toString());
             RuntimeManager.write(new File(root,"etc/hosts"),"127.0.0.1 localhost\n::1 localhost\n");
             File natives=new File(context.getApplicationInfo().nativeLibraryDir),logs=new File(server.work,"logs");
             List<String> args=new ArrayList<>(Arrays.asList(new File(natives,"libproot.so").getPath(),"--kill-on-exit","--sysvipc","-0","-r",root.getPath(),

@@ -128,6 +128,7 @@ function applySessionUi(ui){
             if(launch[key]!==undefined&&[...$(id).options].some(option=>option.value===String(launch[key])))$(id).value=String(launch[key]);
         }
         for(const [key,id]of [['dirty_regions','dirty-regions'],['audio','audio'],['smooth_audio','smooth-audio'],['music_cache','music-cache'],['frame_budget','frame-budget'],['map_metadata_cache','map-metadata-cache'],['proot_acceleration','client-acceleration'],['gump_space','gump-space'],['managed_diagnostics','managed-diagnostics'],['render_trace','render-trace'],['sdl_graphics_fixes','sdl-graphics-fixes'],['cold_trace','cold-trace']])if(typeof launch[key]==='boolean')$(id).checked=launch[key];
+        applyCompanionOptions(launch);
         saveOptions();
     }
     if(ui.source)applySourceOptions(ui.source);

@@ -41,7 +41,7 @@ class Supervisor:
         request=dict(request)
         # Old APK launch preferences are not a valid FEX diagnostic opt-in.
         if request.get('runtime_backend') != RUNTIME_ID:
-            for key in ('managed_diagnostics','render_trace','sdl_graphics_fixes','cold_trace'):
+            for key in ('managed_diagnostics','render_trace','sdl_graphics_fixes','cold_trace','companion_enabled'):
                 request[key]=False
         request['runtime_backend']=RUNTIME_ID
         self.request=request
@@ -76,6 +76,9 @@ class Supervisor:
         self.env.pop('MEMENTO_RENDER_PROGRESS',None)
         self.env.pop('MEMENTO_ATLAS_UPLOADS',None)
         self.env.pop('MEMENTO_COLD_TRACE',None)
+        for key in list(self.env):
+            if key.startswith('MEMENTO_COMPANION_'):
+                self.env.pop(key)
         if client_cold_trace.LAYER in self.env.get('VK_INSTANCE_LAYERS','').split(':'):
             self.env.pop('VK_INSTANCE_LAYERS',None)
             self.env.pop('VK_LAYER_PATH',None)
@@ -242,6 +245,25 @@ class Supervisor:
         checkpoint_client_settings(CLIENT,info)
         write_json(LOGS/'client-config.json',report)
 
+    def companion_environment(self, env):
+        """Only an explicit game launch with the exact supported update hook can publish data."""
+        requested = (self.request.get('companion_enabled') is True and
+                     self.request.get('mode') == 'client')
+        session = self.request.get('companion_session')
+        hz = self.request.get('companion_hz', 5)
+        reason = 'disabled'
+        if requested:
+            if not self.status.get('frame_budget', {}).get('active'):
+                reason = 'Requires the supported TazUO 5.2.0 client and Smooth world loading.'
+            elif not (isinstance(session, str) and len(session) == 32 and
+                      all(c in '0123456789abcdef' for c in session) and type(hz) is int and hz in (2, 5)):
+                reason = 'Invalid companion session. Close and relaunch the client.'
+            else:
+                env.update(MEMENTO_COMPANION_FILE=r'Z:\session\companion.json',
+                           MEMENTO_COMPANION_SESSION=session, MEMENTO_COMPANION_HZ=str(hz))
+                reason = ''
+        self.status['companion'] = {'requested': requested, 'active': not reason, 'reason': reason}
+
     def client_environment(self):
         env=self.dotnet_environment('client-dotnet-host.log')
         if self.status['managed_diagnostics']:
@@ -278,6 +300,7 @@ class Supervisor:
             env['MEMENTO_COLD_TRACE']='1'
             env['VK_LAYER_PATH']=self.status['cold_trace']['layer_path']
             env['VK_INSTANCE_LAYERS']=client_cold_trace.LAYER
+        self.companion_environment(env)
         env['WINEDEBUG']='-all,err+all,trace+loaddll'
         write_json(LOGS/'client-compatibility.json',{
             'runtime_backend':RUNTIME_ID,
@@ -403,6 +426,9 @@ class Supervisor:
                 except ProcessLookupError:pass
         for thread in self.threads:thread.join(timeout=1)
         (SESSION/'display.sock').unlink(missing_ok=True)
+        for path in [SESSION/'companion.visible', SESSION/'companion.json', *SESSION.glob('companion.json.*.tmp')]:
+            try: path.unlink(missing_ok=True)
+            except OSError: pass
         self.update(display_ready=False)
 
 
