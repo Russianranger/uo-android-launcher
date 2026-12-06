@@ -1,12 +1,14 @@
 # UO Memento Mobile
 
-## Thor companion test · 0.2.26
+## Thor companion test · 0.2.27
+
+**Pack → ⋯** now opens item controls. Use an item, move a full or partial stack between your bags, equip a wearable item or return gear to the backpack. Tap a bag to browse it and choose **Open in game** to load it on the main screen. [Controls and installation](docs/UO-Memento-Mobile-0.2.27-Instructions.txt)
 
 **Imported saves** now receive any missing literal settings from the installed server's matching local source. This repairs the older save error for `S_AllowTravelToSpecialPlaces` on the next Play or Start server. Keep the existing world and launch it normally. See [save compatibility and device checks](docs/UO-Memento-Mobile-0.2.26-Instructions.txt).
 
 **Client → Client options → Thor second screen** adds Map, Status, Skills, Journal, Pack and Actions on the lower touchscreen. Browse loaded bags and equipment, star supplies for totals on Map and Status, or tap a function key or controller shortcut. Assign macros in TazUO and name the buttons in Client options.
 
-The companion defaults off. It runs locally with the supported TazUO 5.2.0 client and Smooth world loading enabled. The upper display keeps its existing settings. The signed **UO Memento Thor** APK updates Thor 0.2.23 through 0.2.25 in place. Keep your existing installation and world. See [setup and controls](docs/UO-Memento-Mobile-0.2.25-Instructions.txt) and [implementation and tests](docs/THOR-COMPANION.md).
+The companion defaults off. It runs locally with the supported TazUO 5.2.0 client and Smooth world loading enabled. The upper display keeps its existing settings. The signed **UO Memento Thor** APK updates Thor 0.2.23 through 0.2.26 in place. Keep your existing installation and world. See [setup and controls](docs/UO-Memento-Mobile-0.2.25-Instructions.txt) and [implementation and tests](docs/THOR-COMPANION.md).
 
 Mobile 0.2.22 and Thor use separate private data. Only run one local realm at a time. For a 0.2.22 backup that stops at `rootfs/opt/uo`, see the [one-time, offline backup repair](docs/UO-Memento-Mobile-0.2.24-Instructions.txt). The new app automatically repairs inaccessible PRoot mount folders during its own backups. The original app keeps its own private data.
 

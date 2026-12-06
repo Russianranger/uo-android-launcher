@@ -7,7 +7,7 @@ namespace Memento;
 internal sealed partial class CompanionReader
 {
     internal readonly record struct Row(uint id, uint parent, string name, int amount,
-        int graphic, int hue, bool bag, bool loaded, string layer);
+        int graphic, int hue, bool bag, bool loaded, string layer, bool wearable = false);
     internal sealed record Inventory(uint packId, bool loaded, bool partial, long revision, Row[] items);
 
     // Walk only the player's equipment and backpack linked lists. In particular
@@ -35,10 +35,28 @@ internal sealed partial class CompanionReader
             var type = itemType.GetProperty("ItemData", BindingFlags.Instance | BindingFlags.Public |
                 BindingFlags.NonPublic).PropertyType.GetElementType();
             tiles = new(type.Assembly.GetType("ClassicUO.Assets.TileDataLoader", true), "_staticData");
-            tile = new(type, "IsContainer", "Name");
+            tile = new(type, "IsContainer", "Name", "IsWearable", "IsStackable", "Layer");
         }
 
-        internal Inventory Read(object current, object player, uint playerId, Inventory previous)
+        int WearableSlot(object info)
+        {
+            if (info == null || !(bool)tile.Get(info, "IsWearable")) return 0;
+            int slot = tile.Number(info, "Layer");
+            return slot is > 0 and < 25 and not (11 or 15 or 16 or Backpack) ? slot : 0;
+        }
+
+        object Definition(int graphic)
+        {
+            var data = tiles.Get(null, "_staticData") as Array;
+            return data != null && (uint)graphic < data.Length ? data.GetValue(graphic) : null;
+        }
+
+        internal int EquipSlot(Row row) => row.wearable ? WearableSlot(Definition(row.graphic)) : 0;
+        internal bool CanSplit(Row row) => !row.bag && Definition(row.graphic) is { } info &&
+            (bool)tile.Get(info, "IsStackable");
+
+        internal Inventory Read(object current, object player, uint playerId, Inventory previous,
+            Dictionary<uint, object> observedItems = null)
         {
             var list = world.Get(current, "OPL");
             var names = list == null ? null : opl.Get(list, "_itemsProperties") as IDictionary;
@@ -67,6 +85,9 @@ internal sealed partial class CompanionReader
                     if (id is 0 or uint.MaxValue || (bool)item.Get(n, "IsDestroyed")) continue;
                     if ((uint)item.Get(n, "Container") != branch.parent) { partial = true; continue; }
                     if (!ids.Add(id)) { partial = true; break; }
+                    // Only populated during an explicit tap. References stay on the
+                    // game thread and never enter the published inventory.
+                    observedItems?.Add(id, n);
 
                     object first = link.Get(n, "Items");
                     bool observed = first != null || (bool)item.Get(n, "Opened");
@@ -93,7 +114,7 @@ internal sealed partial class CompanionReader
                     bool bag = !equipped && (first != null || (info != null && (bool)tile.Get(info, "IsContainer")));
                     string name = Label(n, names?[id], info, graphic, amount);
                     rows.Add(new Row(id, branch.parent, name, amount, graphic, item.Number(n, "Hue"),
-                        bag, bag && observed, layer));
+                        bag, bag && observed, layer, !equipped && !bag && amount == 1 && WearableSlot(info) != 0));
                     if (bag && first != null) queue.Enqueue((id, first));
                 }
             }

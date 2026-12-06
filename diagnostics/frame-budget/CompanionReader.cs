@@ -42,6 +42,8 @@ internal sealed partial class CompanionReader
 
     readonly Members world, player, skill, buff, journal, line, map;
     readonly InventorySource inventorySource;
+    readonly ItemActions itemActions;
+    WeakReference<object> inventoryOwner;
     Inventory inventory;
     uint playerId;
     long nextDetails;
@@ -64,6 +66,8 @@ internal sealed partial class CompanionReader
         map = new(Game("Map.Map"), "_mapPngLock", "_mapPngCache");
         // An unavailable item model must not disable the other pages.
         try { inventorySource = new InventorySource(Game); } catch { inventorySource = null; }
+        // A client with a different input API can still expose the read-only list.
+        try { if (inventorySource != null) itemActions = new ItemActions(client); } catch { itemActions = null; }
     }
 
     int lastMap = -1;
@@ -72,13 +76,14 @@ internal sealed partial class CompanionReader
         object current = world.Get(null, "Instance");
         object p = current != null && (bool)world.Get(current, "InGame") ? world.Get(current, "Player") : null;
         uint id = p == null ? 0 : (uint)player.Get(p, "Serial");
-        if (id != playerId)
+        if (id != playerId || (p != null && !SamePlayer(p)))
         {
             // TazUO keeps its static journal across characters. Include entries
             // that arrived since the last slow sample in the history cutoff.
             if (playerId != 0 && journal.Get(null, "Entries") is IList { Count: > 0 } history)
                 journalFloor = (DateTime)line.Get(history[history.Count - 1], "Time");
             playerId = id;
+            inventoryOwner = p == null ? null : new WeakReference<object>(p);
             nextDetails = 0;
             skills = []; buffs = []; lines = []; png = null; inventory = null;
         }

@@ -13,7 +13,7 @@ import java.io.*;
 import java.util.concurrent.*;
 
 /** The embedded Wine display. Android Back returns to management without killing the server. */
-public final class ClientActivity extends Activity implements CompanionActionsView.Host {
+public final class ClientActivity extends Activity implements CompanionActionsView.Host, CompanionInventoryView.Host {
     private ClientRuntime runtime;
     private ControllerManager controller;
     private ClientView display;
@@ -136,6 +136,11 @@ public final class ClientActivity extends Activity implements CompanionActionsVi
                 !runtime.alive() || display.closed || display.connection==null ||
                 !CompanionActionsView.allowed(action))return false;
         return display.input.tapShortcut(action);
+    }
+    @Override public long requestItem(JSONObject snapshot, String action, long itemId, long destination, int amount) {
+        if(companion==null || !gameInputActive() || displayError!=null || !runtime.alive() ||
+                display==null || display.closed || display.connection==null)return 0;
+        return companion.requestItem(snapshot, action, itemId, destination, amount);
     }
     private void setMenuOpen(boolean open){
         menuOpen=open;menuLayer.setVisibility(open?View.VISIBLE:View.GONE);

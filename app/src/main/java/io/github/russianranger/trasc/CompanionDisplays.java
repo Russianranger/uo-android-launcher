@@ -36,9 +36,16 @@ final class CompanionDisplays implements DisplayManager.DisplayListener {
         });
     }
 
-    boolean canTap() {
-        return resumed && !hidden && !blocked && panel!=null && panel.canTap() &&
+    private boolean attached() {
+        return resumed && !hidden && !blocked && panel != null && reader != null &&
                 runtime.companionEnabled && !host.isFinishing() && !host.isDestroyed();
+    }
+
+    boolean canTap() { return attached() && panel.canTap(); }
+
+    long requestItem(JSONObject snapshot, String action, long itemId, long destination, int amount) {
+        if (!attached() || !panel.canRequestItem(snapshot)) return 0;
+        return reader.requestItem(snapshot, action, itemId, destination, amount);
     }
 
     void resume() {

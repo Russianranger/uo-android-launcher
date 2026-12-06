@@ -121,7 +121,8 @@ class StartupTests(unittest.TestCase):
     def test_companion_files_removed_on_shutdown(self):
         s = runner.Supervisor(self.request)
         paths = [runner.SESSION / leaf for leaf in
-                 ("companion.visible", "companion.json", "companion.json.abc.tmp")]
+                 ("companion.visible", "companion.json", "companion.json.abc.tmp",
+                  "companion.item.json", "companion.item.android.tmp", "companion.item.json.abc.tmp")]
         for file in paths:
             file.write_text("ephemeral")
         with patch.object(runner.subprocess, "run"):

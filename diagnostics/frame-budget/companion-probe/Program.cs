@@ -144,6 +144,73 @@ Tile(3, "berr%ies/y%");
 Tile(7, "satchel", true);
 Set(tileLoader, "_staticData", definitions);
 
+// Use the pinned client's real action methods and in-memory send buffer. The
+// simulated connection below never opens a socket, stream or network worker.
+object Get(object obj, string name) => Find(obj as Type ?? obj.GetType(), name).GetValue(obj is Type ? null : obj)!;
+Type ClientType(string name) => assembly.GetType("ClassicUO." + name, true)!;
+object hold = null!, target = null!, wire = null!, simulatedSocket = null!;
+var hat = Item(packId + 9, packId, 4, name: "Hat");
+void SetupItemClient()
+{
+    var items = (IDictionary)Activator.CreateInstance(Find(world.GetType(), "Items").FieldType)!;
+    foreach (object item in new[] { pack, cloak, bank, rolls, purse, bag, berries, removed, hat })
+        items[Get(item, "Serial")] = item;
+    Set(world, "Items", items);
+    var mobiles = (IDictionary)Activator.CreateInstance(Find(world.GetType(), "Mobiles").FieldType)!;
+    mobiles[(uint)123] = player;
+    Set(world, "Mobiles", mobiles);
+    target = Blank("Managers.TargetManager");
+    Set(world, "TargetManager", target);
+    var profile = RuntimeHelpers.GetUninitializedObject(ClientType("Configuration.Profile"));
+    Set(profile, "MoveMultiObjectDelay", 1000);
+    Set(ClientType("Configuration.ProfileManager"), "CurrentProfile", profile);
+    hold = Blank("ItemHold");
+    var cursor = Blank("GameCursor");
+    Set(cursor, "ItemHold", hold);
+    var uo = RuntimeHelpers.GetUninitializedObject(ClientType("UltimaOnline"));
+    Set(uo, "GameCursor", cursor);
+    var controller = RuntimeHelpers.GetUninitializedObject(ClientType("GameController"));
+    GC.SuppressFinalize(controller);
+    Set(controller, "UO", uo);
+    Set(ClientType("Client"), "Game", controller);
+    var files = RuntimeHelpers.GetUninitializedObject(Find(uo.GetType(), "FileManager").FieldType);
+    Set(files, "TileData", RuntimeHelpers.GetUninitializedObject(tileLoader));
+    Set(uo, "FileManager", files);
+    void Define(int graphic, string flag, int layer = 0)
+    {
+        var tile = Activator.CreateInstance(tileType)!;
+        Set(tile, "Flags", Enum.Parse(Find(tileType, "Flags").FieldType, flag));
+        Set(tile, "Layer", layer);
+        definitions.SetValue(tile, graphic);
+    }
+    Define(1, "Generic"); // Stackable
+    Define(2, "Wearable", 20);
+    Define(4, "Wearable", 6);
+
+    var clientType = ClientType("Network.AsyncNetClient");
+    var client = Get(clientType, "Socket");
+    wire = Get(client, "_sendStream");
+    var tcp = (System.Net.Sockets.TcpClient)RuntimeHelpers.GetUninitializedObject(typeof(System.Net.Sockets.TcpClient));
+    GC.SuppressFinalize(tcp);
+    var socket = (System.Net.Sockets.Socket)RuntimeHelpers.GetUninitializedObject(typeof(System.Net.Sockets.Socket));
+    GC.SuppressFinalize(socket);
+    simulatedSocket = socket;
+    Set(socket, "_isConnected", true);
+    tcp.Client = socket;
+    Set(Get(client, "_socket"), "_socket", tcp);
+    var tables = ClientType("Network.PacketsTable");
+    var version = Enum.ToObject(Find(uo.GetType(), "Version").FieldType, 0x07000F01);
+    Set(uo, "Version", version);
+    Set(clientType, "PacketsTable", Activator.CreateInstance(tables, All, null, new[] { version }, null));
+}
+byte[] Outgoing()
+{
+    int count = (int)Get(wire, "Length");
+    var bytes = ((byte[])Get(wire, "_buffer"))[..count];
+    wire.GetType().GetMethod("Clear", All)!.Invoke(wire, null);
+    return bytes;
+}
+
 var dir = Directory.CreateTempSubdirectory("memento-companion-");
 string file = Path.Combine(dir.FullName, "companion.json");
 string visible = Path.Combine(dir.FullName, "companion.visible");
@@ -171,6 +238,7 @@ JsonElement Await(Func<JsonElement, bool> test, string why)
 }
 try
 {
+    SetupItemClient();
     Environment.SetEnvironmentVariable("MEMENTO_COMPANION_FILE", file);
     Environment.SetEnvironmentVariable("MEMENTO_COMPANION_SESSION", "invalid");
     Environment.SetEnvironmentVariable("MEMENTO_COMPANION_HZ", hz.ToString());
@@ -237,10 +305,152 @@ try
     var cycle = Await(m => Bag(m).GetProperty("partial").GetBoolean(), "Linked item cycle not bounded");
     Check(Items(cycle).GetArrayLength() == 5, "Cycle duplicated a row");
     Set(berries, "Next", null);
+    // Publish requests via the same atomic handoff as Android. Only TazUO
+    // writes to its outgoing buffer. Recording the bytes here verifies actual
+    // client dispatch, stack sizes and destinations without a game server.
+    string itemFile = Path.Combine(dir.FullName, "companion.item.json");
+    long ticket = 0;
+    string Request(string action, uint item, uint destination = 0, int amount = 1,
+        string session = null, uint playerId = 123, long? seq = null, long? revision = null)
+    {
+        var frame = Latest();
+        return JsonSerializer.Serialize(new
+        {
+            v = 1, session = session ?? token, seq = seq ?? frame.GetProperty("seq").GetInt64(),
+            id = ++ticket, playerId, revision = revision ?? Bag(frame).GetProperty("revision").GetInt64(),
+            itemId = item, action, destination, amount
+        });
+    }
+    void WriteRequest(string text)
+    {
+        File.WriteAllText(itemFile + ".new", text);
+        File.Move(itemFile + ".new", itemFile);
+    }
+    void Expect(string text, string expected, string bytes = "")
+    {
+        WriteRequest(text);
+        Receipt(expected, bytes);
+    }
+    void Receipt(string expected, string bytes = "")
+    {
+        var frame = Await(m => m.TryGetProperty("itemResult", out var result)
+            && result.ValueKind == JsonValueKind.Object && result.GetProperty("id").GetInt64() == ticket,
+            "No item response for request " + ticket);
+        string status = frame.GetProperty("itemResult").GetProperty("status").GetString();
+        string actual = Convert.ToHexString(Outgoing());
+        Check(status == expected && actual == bytes,
+            $"Request {ticket}: expected {expected} ({bytes}), got {status} ({actual})");
+        Check(!File.Exists(itemFile), "Acknowledged an unclaimed request");
+    }
+    void Ignore(string text)
+    {
+        WriteRequest(text);
+        Await(_ => !File.Exists(itemFile), "Worker did not claim ignored request");
+        long seq = Latest().GetProperty("seq").GetInt64();
+        Await(m => m.GetProperty("seq").GetInt64() > seq, "Feed stalled after ignored request");
+        Check(Outgoing().Length == 0, "Invalid, duplicate or foreign tap reached TazUO");
+    }
+    void HandOff()
+    {
+        // Let the next sampling interval elapse, then stop advancing the game
+        // until the worker has claimed this tap. No game calls are legal yet.
+        Thread.Sleep(1000 / hz + 30);
+        WriteRequest(Request("use", packId + 4));
+        Tick();
+        var slot = Find(producer.GetType(), "dispatch");
+        Check(SpinWait.SpinUntil(() => slot.GetValue(producer) != null, 2000), "Missing game-thread dispatch");
+        Check(Outgoing().Length == 0, "Worker executed game input between frames");
+    }
+    var cooldown = Game("Managers.GlobalActionCooldown");
+    void Ready() => Set(cooldown, "_nextActionTime", 0L);
+    Contents(pack, purse, bag, rolls, hat);
+    var controls = Await(m => Items(m).GetArrayLength() == 6, "Wearable never appeared");
+    Check(controls.GetProperty("itemActions").GetBoolean(), "Supported client has no item controls");
+    Check(Items(controls)[4].GetProperty("wearable").GetBoolean()
+        && !Items(controls)[3].GetProperty("wearable").GetBoolean(), "Wrong wearability");
+    string tap = Request("use", packId + 4);
+    Expect(tap, "sent", "0640000006");
+    Check((long)Get(cooldown, "_nextActionTime") > 0, "Native action cooldown missing");
+    Ready();
+    Ignore(tap);
+    Ignore(Request("use", packId + 4, session: Guid.NewGuid().ToString("N")));
+    Ignore(Request("use", packId + 4, playerId: 321));
+    Ignore("{not-json");
+    Ignore(Request("use", packId + 4).PadRight(1025));
+    Ignore(Request("use", packId + 4).TrimEnd('}') + ",\"unknown\":1}");
+    Expect(Request("use", packId + 4, seq: long.MaxValue), "expired");
+    Expect(Request("use", packId + 4, revision: 1), "changed");
+    Expect(Request("use", packId + 3), "invalid"); // Bank contents
+    Expect(Request("move", packId + 4, packId + 2), "invalid"); // Bank destination
+    Expect(Request("move", packId + 4, packId + 5, 43), "invalid"); // Overdraw
+    Expect(Request("move", packId + 4, packId + 5, 0), "invalid");
+    Expect(Request("equip", packId + 4), "invalid");
+    Expect(Request("discard", packId + 4), "invalid");
+    HandOff();
+    Set(target, "IsTargeting", true);
+    Receipt("busy");
+    Set(target, "IsTargeting", false);
+    Set(hold, "_enabled", true);
+    Expect(Request("use", packId + 4), "busy");
+    Set(hold, "_enabled", false);
+    Set(Game("Managers.UIManager"), "IsModalOpen", true);
+    Expect(Request("use", packId + 4), "busy");
+    Set(Game("Managers.UIManager"), "IsModalOpen", false);
+    // A reused serial cannot authorize an action through an old linked item.
+    var index = (IDictionary)Get(world, "Items");
+    index[(uint)packId + 4] = Item(packId + 4, packId, 1, amount: 42);
+    Expect(Request("use", packId + 4), "changed");
+    index[(uint)packId + 4] = rolls;
+    Set(player, "_isDead", true);
+    Expect(Request("move", packId + 4, packId + 5, 2), "blocked");
+    Set(player, "_isDead", false);
+    Set(simulatedSocket, "_isConnected", false);
+    Expect(Request("use", packId + 4), "unavailable");
+    Set(simulatedSocket, "_isConnected", true);
+    HandOff();
+    Thread.Sleep(580);
+    Receipt("expired");
+    HandOff();
+    Set(rolls, "Amount", 41);
+    Receipt("changed");
+    Set(rolls, "Amount", 42);
+    var restored = Await(m => Items(m)[3].GetProperty("amount").GetInt32() == 42,
+        "Stack count did not recover");
+    Check(restored.GetProperty("itemResult").GetProperty("id").GetInt64() == ticket, "Receipt vanished");
+    Ready();
+    Expect(Request("move", packId + 4, packId + 5, 5), "sent", "074000000600050840000006FFFFFFFF000040000007");
+    Expect(Request("use", packId + 4), "busy"); // Game ticks have not advanced.
+    Ready();
+    var wornHat = Item(packId + 10, 123, 4, 6, "Worn hat");
+    index[(uint)packId + 10] = wornHat;
+    Contents(player, cloak, wornHat, pack, bank);
+    Await(m => Items(m).GetArrayLength() == 7, "Missing occupied equipment slot");
+    Expect(Request("equip", packId + 9), "blocked");
+    Contents(player, cloak, pack, bank);
+    index.Remove((uint)packId + 10);
+    Await(m => Items(m).GetArrayLength() == 6, "Equipment slot did not clear");
+    Expect(Request("equip", packId + 9), "sent", "074000000B0001134000000B060000007B");
+    Ready();
+    Expect(Request("unequip", packId + 1, packId), "sent", "074000000300010840000003FFFFFFFF000040000002");
+    Ready();
+    Expect(Request("use", packId + 5), "sent", "0640000007");
+    Ready();
+    // The Android destination picker excludes descendants. A forged request
+    // must also be refused after checking the game's actual ownership chain.
+    Set(bag, "Container", packId + 5);
+    Contents(purse, berries, bag);
+    Contents(pack, purse, rolls, hat);
+    Await(m => Items(m).EnumerateArray().Any(r => r.GetProperty("id").GetUInt32() == packId + 7
+        && r.GetProperty("parent").GetUInt32() == packId + 5), "Child bag did not move");
+    Expect(Request("move", packId + 5, packId + 7), "invalid");
+    Set(bag, "Container", packId);
+    Contents(purse, berries);
     // A cold pack may exist before the server supplies its contents.
     Contents(pack);
     var cold = Await(m => !Bag(m).GetProperty("loaded").GetBoolean(), "Empty unseen bag still marked loaded");
     Check(Items(cold).GetArrayLength() == 1, "Removed items leaked into empty bag");
+    Expect(Request("use", packId), "sent", "0640000002");
+    Ready();
     // Saturate the frame with many Unicode labels and verify the 128 KiB
     // publication ceiling still leaves room for fresh vitals and valid rows.
     var crowded = Enumerable.Range(0, 250).Select(i => Item(packId + 100 + i, packId, 10,
@@ -278,6 +488,7 @@ try
         && Items(peak).GetArrayLength() > 24 && Items(peak).GetArrayLength() < Items(bounded).GetArrayLength()
         && Bag(peak).GetProperty("revision").GetInt64() != Bag(bounded).GetProperty("revision").GetInt64(),
         "Prefix revision or existing pages lost during peak traffic");
+    Expect(Request("use", packId + 100 + 190), "invalid"); // Outside the published prefix
     Set(player, "Skills", skills); Set(player, "_buffIcons", icons);
     Contents(pack, purse, bag, rolls);
     foreach (var row in journal) Set(row!, "Text", "Restored");
@@ -297,14 +508,18 @@ try
     var late = Blank("Managers.JournalEntry");
     Set(late, "Text", "Last private line"); Set(late, "Time", new DateTime(2026, 1, 1, 3, 15, 40));
     journal.Add(late);
+    Await(m => Items(m).GetArrayLength() == 5, "Missing restored inventory before logout");
+    HandOff();
     Set(world, "Player", null);
     var logout = Await(m => !m.GetProperty("inGame").GetBoolean(), "No logout");
     Check(!logout.TryGetProperty("name", out _) && !logout.TryGetProperty("journal", out _)
         && !logout.TryGetProperty("inventory", out _), "Stale character data after logout");
+    Check(Outgoing().Length == 0 && !logout.TryGetProperty("itemResult", out _), "Tap survived logout");
     Contents(player);
     Set(player, "Serial", 321);
     Set(world, "Player", player);
     var relog = Await(m => m.GetProperty("inGame").GetBoolean(), "No relog");
+    Check(relog.GetProperty("itemResult").ValueKind == JsonValueKind.Null, "Receipt leaked between players");
     Check(relog.GetProperty("journal").GetArrayLength() == 0, "Journal leaked between characters");
     Check(Bag(relog).GetProperty("packId").GetUInt32() == 0 && Items(relog).GetArrayLength() == 0, "Bag leaked between characters");
     File.Delete(visible);
@@ -318,6 +533,6 @@ try
     Await(m => m.GetProperty("seq").GetInt64() > resumed.GetProperty("seq").GetInt64(), "No idle heartbeat");
     File.Delete(visible);
     Check(!Directory.EnumerateFiles(dir.FullName, "*.tmp").Any(), "Leaked staging file");
-    Console.WriteLine($"COMPANION_PROBE_OK real_tazuo=true hz={hz} visibility=true skills=true buffs=true journal=true map=true relog=true inventory=true");
+    Console.WriteLine($"COMPANION_PROBE_OK real_tazuo=true hz={hz} visibility=true skills=true buffs=true journal=true map=true relog=true inventory=true itemActions=true");
 }
 finally { dir.Delete(true); }

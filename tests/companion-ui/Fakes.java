@@ -13,6 +13,7 @@ final class CompanionReader {
     interface Listener { void update(JSONObject data, String reason); }
     static int alive;
     CompanionReader(File dir, String session, Listener listener) {}
+    long requestItem(JSONObject snapshot, String action, long itemId, long destination, int amount) { return 1; }
     void start() { alive++; }
     void close() { alive--; }
 }

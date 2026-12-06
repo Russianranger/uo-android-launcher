@@ -1,0 +1,44 @@
+UO Memento Thor 0.2.27 · Item controls
+
+Updating
+
+Save and close your session. Install UO-Memento-Thor-0.2.27-arm64.apk over
+the existing Thor app. Keep the installed app and its data if Android refuses
+the update. Mobile is a separate package. Start your existing realm normally.
+No server update, client import or new world is needed.
+
+Leave Thor second screen and Smooth world loading enabled in Client options.
+The controls require the supported TazUO 5.2.0 client and a live character.
+
+Using Pack
+
+• Tap a bag to browse its known contents. Open in game asks TazUO to open the
+  current backpack or bag on the top screen and load its contents.
+• Tap ⋯ beside an item for its actions. The star still tracks supplies.
+  Use item sends the game's double-click action. If a target is needed,
+  choose it on the main screen. Using an item can consume it.
+• Choose Move, select a destination, review the quantity and confirm.
+  Pick One, Half or All, use + or −, or drag the slider. Valid destinations
+  are your own backpack and its known bags. Opening a bag in the game can
+  make additional destinations available. A bag cannot move inside itself.
+• Choose Equip for wearable gear. Under Equipped, choose ⋯ then Unequip
+  to put an item in the backpack. Free a filled slot before equipping.
+• Tracked groups similar-looking items. Use the actual stack in Backpack
+  for an action. The lower screen cannot drop items on the ground, trade,
+  transfer to other characters or access a bank.
+
+What to expect
+
+“Sent to the game” means TazUO handled the tap. Your local server decides
+whether the action succeeds. Check the pack, main screen and journal for
+the result. If the game asks for a target, finish or cancel that action
+first. Wait for normal game cooldowns. Reopen the item if inventory
+changed. Closing the panel after sending cannot cancel a request.
+A timeout never automatically repeats a request.
+
+First check on the Thor
+
+Move one low-value item from the backpack into a pouch and back. Confirm
+both counts in game. Try equipping and unequipping a spare garment. Save,
+close and relaunch to check the results. If an operation fails, export
+Journal support logs with the action and on-screen message you observed.

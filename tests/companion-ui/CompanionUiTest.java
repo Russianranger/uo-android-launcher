@@ -225,7 +225,12 @@ public class CompanionUiTest {
         displays.pause();
     }
 
-    public static final class GameHost extends Activity implements CompanionActionsView.Host {
+    public static final class GameHost extends Activity implements CompanionActionsView.Host, CompanionInventoryView.Host {
+        long itemTaps;
+        public long requestItem(JSONObject frame, String action, long id, long destination, int amount) {
+            if (!companion.canRequestItem(frame)) return 0;
+            return ++itemTaps;
+        }
         String lastKey;
         CompanionPresentation companion;
         public java.util.List<ControllerInput.Layer> layers() { return ControllerInput.defaultLayers(); }
@@ -306,5 +311,51 @@ public class CompanionUiTest {
         assertEquals("a".repeat(21), labels[3]);
         assertEquals("b".repeat(20) + "📚", labels[4]);
         assertEquals("Key 11", labels[11]);
+    }
+
+    @Test public void packActionsRequireTheCurrentVisibleGameAndDismissOnNavigation() throws Exception {
+        ActivityController<GameHost> game = Robolectric.buildActivity(GameHost.class).setup();
+        GameHost host = game.get();
+        CompanionPresentation p = host.companion = new CompanionPresentation(host, panel(), new File("."), "inventory", true);
+        p.show();
+        try {
+            View view = p.getWindow().getDecorView();
+            JSONObject snapshot = new JSONObject("{inGame:true,playerId:34,name:'Iris',itemActions:true,seq:2," +
+                    "inventory:{packId:901,loaded:true,revision:256,items:[" +
+                    "{id:902,parent:901,name:'Bandages',amount:42,graphic:3617}]}}");
+            p.update(snapshot, null);
+            layout(view,"pack-controls");
+            assertTrue(p.canRequestItem(snapshot));
+            assertFalse(p.canRequestItem(new JSONObject(snapshot.toString())));
+            java.util.ArrayList<View> actions = new java.util.ArrayList<>();
+            view.findViewsWithText(actions, "Actions for Bandages", View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION);
+            assertEquals(1, actions.size());
+            assertTrue(actions.get(0).performClick());
+            layout(view,"item-actions");
+            View use = (View)find(view,"Use item").getParent();
+            assertTrue(find(view,"Map").performClick());
+            assertFalse(p.canRequestItem(snapshot));
+            assertTrue(find(view,"Pack").performClick());
+            layout(view,"pack-return");
+            assertNull(find(view, "Use item"));
+            Shadows.shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(3100));
+            assertFalse(p.canRequestItem(snapshot));
+            use.performClick();
+            assertEquals(0, host.itemTaps);
+            p.update(new JSONObject(snapshot.toString()).put("itemActions",false), null);
+            layout(view,"pack-passive");
+            actions.clear();
+            view.findViewsWithText(actions, "Actions for Bandages", View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION);
+            assertTrue(actions.isEmpty());
+            assertNotNull(find(view,"Bandages"));
+            p.update(snapshot, null);
+            assertTrue(p.canRequestItem(snapshot));
+            p.update(null, "Waiting for your character…");
+            assertFalse(p.canRequestItem(snapshot));
+        } finally {
+            p.close();
+            p.dismiss();
+            game.pause().stop().destroy();
+        }
     }
 }

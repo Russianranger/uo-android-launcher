@@ -12,6 +12,7 @@ import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.RippleDrawable;
+import android.os.SystemClock;
 import android.text.TextUtils;
 import android.util.DisplayMetrics;
 import android.util.TypedValue;
@@ -40,9 +41,19 @@ import io.github.russianranger.trasc.CompanionInventory.Item;
 import static android.view.ViewGroup.LayoutParams.MATCH_PARENT;
 import static android.view.ViewGroup.LayoutParams.WRAP_CONTENT;
 
-/** The lower display navigates copied rows only. Stars change local preferences.
- * A tap never opens an in-game container or sends an item action to the server. */
+/** Browsing and stars are local. Only explicit actions on the item
+ * sheet or Open in game can issue a request to the running client. */
 final class CompanionInventoryView extends LinearLayout {
+    interface Host {
+        long requestItem(JSONObject snapshot, String action, long itemId, long destination, int amount);
+    }
+
+    private final Host host;
+    private CompanionItemView sheet;
+    private JSONObject latest;
+    private boolean interactive;
+    private long received;
+
     private static final int INK = 0xff10191c, SHADE = 0xff192629, LINE = 0xff354344;
     private static final int GOLD = 0xffdbb974, IVORY = 0xfff1ead7, MUTED = 0xffb2c4bf;
     private static final int RED = 0xffef8077, GREEN = 0xff8fd3a2;
@@ -51,7 +62,7 @@ final class CompanionInventoryView extends LinearLayout {
     private final NumberFormat number = NumberFormat.getIntegerInstance(Locale.US);
     private final CompanionInventoryArt art;
     private final TextView[] modes = new TextView[3];
-    private final TextView weight, title, hint, empty;
+    private final TextView weight, title, hint, empty, open;
     private final LinearLayout trail;
     private final ListView list;
     private final Rows adapter = new Rows();
@@ -90,8 +101,11 @@ final class CompanionInventoryView extends LinearLayout {
 
     CompanionInventoryView(Context context) { this(context, null); }
 
-    CompanionInventoryView(Context context, File clientRoot) {
+    CompanionInventoryView(Context context, File clientRoot) { this(context, clientRoot, null); }
+
+    CompanionInventoryView(Context context, File clientRoot, Host host) {
         super(context);
+        this.host = host;
         DisplayMetrics metrics = getResources().getDisplayMetrics();
         unit = Math.min(metrics.widthPixels / 400f, metrics.heightPixels / 344f);
         art = clientRoot == null ? null : new CompanionInventoryArt(clientRoot);
@@ -130,10 +144,24 @@ final class CompanionInventoryView extends LinearLayout {
         trail.setGravity(Gravity.CENTER_VERTICAL);
         trail.setPadding(u(11), 0, u(11), 0);
         title = text(13, GOLD, true);
+        title.setEllipsize(TextUtils.TruncateAt.MIDDLE);
         hint = text(12, MUTED, false);
         hint.setGravity(Gravity.END);
         trail.addView(title, new LayoutParams(0, WRAP_CONTENT, 1));
         trail.addView(hint, WRAP_CONTENT, WRAP_CONTENT);
+        open = text(13, GOLD, true);
+        open.setText("Open in game");
+        open.setGravity(Gravity.CENTER);
+        open.setBackground(ripple(SHADE));
+        open.setOnClickListener(v -> {
+            if (mode != PACK || data == null || data.packId <= 0) return;
+            Item bag = path.isEmpty() ? new Item(data.packId) : data.bags.get(path.get(path.size()-1).id);
+            if (bag != null) showSheet(bag, true);
+        });
+        open.setFocusable(false);
+        LayoutParams params = new LayoutParams(u(108), MATCH_PARENT);
+        params.leftMargin = u(8);
+        trail.addView(open, params);
         addView(trail, MATCH_PARENT, u(27));
         View rule = new View(context);
         rule.setBackgroundColor(LINE);
@@ -157,7 +185,33 @@ final class CompanionInventoryView extends LinearLayout {
         clear();
     }
 
+    /** Leaving the page cancels any unsubmitted selection and its callbacks.
+     * An already dispatched item request is never retried. */
+    void hideActions() {
+        if (sheet == null) return;
+        sheet.dispose();
+        removeView(sheet);
+        sheet = null;
+        for (int i = 0; i < getChildCount(); i++) getChildAt(i).setVisibility(VISIBLE);
+    }
+
+    private void inspect(Item item) {
+        if (mode == TRACKED || !rows.contains(item) || "Mount".equalsIgnoreCase(item.layer)) return;
+        showSheet(item, false);
+    }
+
+    private void showSheet(Item item, boolean openNow) {
+        if (!interactive || sheet != null || !isShown() || SystemClock.elapsedRealtime() - received >= 4000) return;
+        for (int i = 0; i < getChildCount(); i++) getChildAt(i).setVisibility(GONE);
+        sheet = new CompanionItemView(getContext(), art, unit, host, item, data, latest, received, this::hideActions);
+        addView(sheet, MATCH_PARENT, MATCH_PARENT);
+        if (openNow) sheet.openInGame();
+    }
+
     void clear() {
+        hideActions();
+        interactive = false;
+        latest = null;
         data = null;
         character = "";
         player = 0;
@@ -196,7 +250,14 @@ final class CompanionInventoryView extends LinearLayout {
             weight.setText(load);
             weight.setTextColor(max > 0 && current >= max ? RED : IVORY);
         }
+        latest = snapshot;
+        received = SystemClock.elapsedRealtime();
         JSONObject source = snapshot.optJSONObject("inventory");
+        boolean wasInteractive = interactive;
+        interactive = source != null && host != null && Boolean.TRUE.equals(snapshot.opt("itemActions")) &&
+                source.optLong("revision", -1) >= 0;
+        if (!interactive) hideActions();
+        else if (sheet != null) sheet.update(snapshot);
         if (source == null) {
             if (data != null || changedPlayer) {
                 data = null;
@@ -208,7 +269,7 @@ final class CompanionInventoryView extends LinearLayout {
         // Avoid disturbing a scrolled list at the 5 Hz player-position cadence.
         if (data != null && data.revision >= 0 && data.revision == source.optLong("revision", -1) &&
                 data.packId == source.optLong("packId") && data.partial == source.optBoolean("partial") &&
-                data.loaded == source.optBoolean("loaded")) return;
+                data.loaded == source.optBoolean("loaded") && wasInteractive == interactive) return;
         boolean reset = data == null || data.packId != source.optLong("packId");
         data = new CompanionInventory(source, id);
         if (reset) path.clear();
@@ -271,12 +332,14 @@ final class CompanionInventoryView extends LinearLayout {
         }
         Item current = mode == PACK && !path.isEmpty() ? data.bags.get(path.get(path.size()-1).id) : null;
         boolean nested = current != null;
-        trail.getLayoutParams().height = u(nested ? 40 : 27);
+        boolean canOpen = interactive && mode == PACK && data != null && data.packId > 0;
+        trail.getLayoutParams().height = u(nested || canOpen ? 40 : 27);
+        open.setVisibility(canOpen ? VISIBLE : GONE);
         trail.setOnClickListener(nested ? v -> back() : null);
         trail.setClickable(nested);
         trail.setFocusable(false);
         trail.setBackground(nested ? ripple(SHADE) : null);
-        trail.setContentDescription(nested ? "Back from " + current.name : null);
+        trail.setContentDescription(nested ? "Back from " + data.bagName(current.id) : null);
         rows = Collections.emptyList();
         if (data == null) {
             empty.setText("Waiting for inventory data…");
@@ -295,13 +358,14 @@ final class CompanionInventoryView extends LinearLayout {
         } else {
             if (data.packId > 0) rows = data.children(nested ? current.id : data.packId);
             String count = rows.size() + (rows.size() == 1 ? " entry" : " entries");
-            title.setText(nested ? "‹  " + current.name : count);
+            title.setText(nested ? "‹  " + data.bagName(current.id) : count);
             hint.setText(nested ? count + (data.partial ? " · partial" : "") :
-                    data.partial ? "Partial list" : "Tap ☆ to track");
+                    data.partial ? "Partial list" : interactive ? "⋯ Actions" : "Tap ☆ to track");
             boolean loaded = nested ? current.loaded : data.loaded;
             if (data.packId <= 0) empty.setText("Waiting for your backpack. Open it in game.");
             else if (data.partial) empty.setText("No items in this part of the list.");
-            else if (!loaded) empty.setText(nested ? "Open this bag in game to see its contents." :
+            else if (!loaded) empty.setText(interactive ? "Tap Open in game to load the contents." :
+                    nested ? "Open this bag in game to see its contents." :
                     "Open your backpack in game to see its contents.");
             else empty.setText(nested ? "This bag is empty." : "Your backpack is empty.");
         }
@@ -326,7 +390,7 @@ final class CompanionInventoryView extends LinearLayout {
 
     private final class Row extends LinearLayout {
         final LinearLayout body;
-        final TextView name, amount, star;
+        final TextView name, amount, star, actions;
         final ImageView icon;
         Item item;
 
@@ -352,12 +416,20 @@ final class CompanionInventoryView extends LinearLayout {
             body.addView(amount, WRAP_CONTENT, WRAP_CONTENT);
             body.setMinimumHeight(u(42));
             body.setOnClickListener(v -> {
-                if (mode != PACK || item == null || !item.bag || !rows.contains(item)) return;
+                if (item == null || !rows.contains(item)) return;
+                if (mode != PACK || !item.bag) { inspect(item); return; }
                 path.add(new Step(item.id));
                 render(true);
             });
             body.setFocusable(false);
             addView(body, new LayoutParams(0, WRAP_CONTENT, 1f));
+            actions = text(19, GOLD, true);
+            actions.setText("⋯");
+            actions.setGravity(Gravity.CENTER);
+            actions.setBackground(ripple(INK));
+            actions.setOnClickListener(v -> inspect(item));
+            actions.setFocusable(false);
+            addView(actions, u(42), u(42));
             star = text(22, GOLD, false);
             star.setGravity(Gravity.CENTER);
             star.setBackground(ripple(INK));
@@ -371,11 +443,18 @@ final class CompanionInventoryView extends LinearLayout {
             boolean bag = mode == PACK && row.bag;
             boolean tracked = mode == TRACKED;
             boolean pinned = pins.containsKey(row.key);
-            name.setText(row.name);
+            String label = bag ? data.bagName(row.id) : row.name;
+            boolean annotated = !label.equals(row.name);
+            name.setMaxLines(annotated ? 1 : 2);
+            name.setEllipsize(annotated ? TextUtils.TruncateAt.MIDDLE : TextUtils.TruncateAt.END);
+            name.setText(label);
             name.setTextColor(bag ? GOLD : IVORY);
-            body.setClickable(bag);
-            body.setBackground(bag ? ripple(INK) : null);
-            body.setContentDescription(bag ? "Browse " + row.name : null);
+            boolean canAct = interactive && !tracked && !"mount".equalsIgnoreCase(row.layer);
+            body.setClickable(bag || canAct);
+            body.setBackground(bag || canAct ? ripple(INK) : null);
+            body.setContentDescription(bag ? "Browse " + label : canAct ? "Inspect " + label : null);
+            actions.setVisibility(canAct ? VISIBLE : GONE);
+            actions.setContentDescription("Actions for " + label);
             star.setVisibility(mode != GEAR && row.key >= 0 ? VISIBLE : GONE);
             star.setText(pinned ? "★" : "☆");
             star.setTextColor(pinned ? GOLD : MUTED);
@@ -397,7 +476,7 @@ final class CompanionInventoryView extends LinearLayout {
     }
 
     /** Local silhouettes keep the list usable if client art is missing. */
-    private static final class Symbol extends Drawable {
+    static final class Symbol extends Drawable {
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Path path = new Path();
         private final boolean bag, gear;

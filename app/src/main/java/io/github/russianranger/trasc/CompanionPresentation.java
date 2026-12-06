@@ -37,7 +37,7 @@ import java.util.Objects;
 import static android.view.ViewGroup.LayoutParams.MATCH_PARENT;
 import static android.view.ViewGroup.LayoutParams.WRAP_CONTENT;
 
-/** Non-focusable lower screen. Only explicit Actions taps send client input. */
+/** Non-focusable lower screen. Only explicit Actions or Pack taps send client input. */
 final class CompanionPresentation extends Presentation {
     private static final int INK = 0xff10191c, SHADE = 0xff192629, LINE = 0xff354344;
     private static final int GOLD = 0xffdbb974, IVORY = 0xfff1ead7, MUTED = 0xffb2c4bf;
@@ -59,6 +59,7 @@ final class CompanionPresentation extends Presentation {
     private Entries skills, journal;
     private CompanionMapView map;
     private final CompanionActionsView.Host actionHost;
+    private final CompanionInventoryView.Host itemHost;
     private CompanionInventoryView inventory;
     private CompanionActionsView actions;
     private TextView tracked;
@@ -71,6 +72,7 @@ final class CompanionPresentation extends Presentation {
         super(host, display, android.R.style.Theme_Material_NoActionBar_Fullscreen);
         this.clientRoot = clientRoot;
         this.actionHost = host instanceof CompanionActionsView.Host ? (CompanionActionsView.Host)host : null;
+        this.itemHost = host instanceof CompanionInventoryView.Host ? (CompanionInventoryView.Host)host : null;
         CompanionInventoryView.preload(getContext());
         this.persistentVitals = persistentVitals;
         for (int i = 0; i < PAGES.length; i++) if (PAGES[i].equals(page)) selected = i;
@@ -140,10 +142,16 @@ final class CompanionPresentation extends Presentation {
 
     String page() { return PAGES[selected]; }
 
-    boolean canTap() {
+    private boolean acceptsInput(String requestedPage, long maxAge) {
         return !closed && isShowing() && getDisplay().isValid() && getDisplay().getState() == Display.STATE_ON &&
-                "actions".equals(page()) && latest != null && latest.optLong("playerId") > 0 &&
-                SystemClock.elapsedRealtime() - receivedAt < 4000;
+                requestedPage.equals(page()) && latest != null && latest.optLong("playerId") > 0 &&
+                SystemClock.elapsedRealtime() - receivedAt < maxAge;
+    }
+
+    boolean canTap() { return acceptsInput("actions", 4000); }
+
+    boolean canRequestItem(JSONObject snapshot) {
+        return acceptsInput("inventory", 3000) && latest == snapshot && latest.optBoolean("itemActions");
     }
 
     void close() {
@@ -160,6 +168,7 @@ final class CompanionPresentation extends Presentation {
         if (selected != index) {
             shownRevision = Long.MIN_VALUE;
             if (actions != null && "actions".equals(page())) actions.clear();
+            if (inventory != null && "inventory".equals(page())) inventory.hideActions();
         }
         selected = index;
         for (int i = 0; i < tabs.length; i++) {
@@ -228,7 +237,7 @@ final class CompanionPresentation extends Presentation {
                 case 1: pages[1] = statusPage(); break;
                 case 2: pages[2] = entriesPage(skills = new Entries(false)); break;
                 case 3: pages[3] = entriesPage(journal = new Entries(true)); break;
-                case 4: pages[4] = inventory = new CompanionInventoryView(getContext(), clientRoot); break;
+                case 4: pages[4] = inventory = new CompanionInventoryView(getContext(), clientRoot, itemHost); break;
                 case 5: pages[5] = actions = new CompanionActionsView(getContext(), actionHost); break;
             }
             body.addView(pages[selected], MATCH_PARENT, MATCH_PARENT);

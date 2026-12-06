@@ -426,7 +426,8 @@ class Supervisor:
                 except ProcessLookupError:pass
         for thread in self.threads:thread.join(timeout=1)
         (SESSION/'display.sock').unlink(missing_ok=True)
-        for path in [SESSION/'companion.visible', SESSION/'companion.json', *SESSION.glob('companion.json.*.tmp')]:
+        for path in [SESSION/'companion.visible', SESSION/'companion.json', SESSION/'companion.item.json',
+                     *SESSION.glob('companion.json.*.tmp'), *SESSION.glob('companion.item.*.tmp')]:
             try: path.unlink(missing_ok=True)
             except OSError: pass
         self.update(display_ready=False)

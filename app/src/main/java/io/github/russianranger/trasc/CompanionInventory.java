@@ -22,7 +22,7 @@ import java.util.UUID;
 
 /** A bounded view of the client snapshot. Only count descendants of the current
  * backpack. Equipment, unrelated containers and disconnected/cyclic rows cannot
- * inflate totals. No command is sent to open a container. */
+ * inflate totals or appear among move destinations. */
 final class CompanionInventory {
     private static final int MAX_ROWS = 256;
     static final int MAX_TRACKED = 24;
@@ -36,7 +36,16 @@ final class CompanionInventory {
         final long id, parent, key;
         final int graphic, hue, amount;
         final String name, layer;
-        final boolean bag, loaded;
+        final boolean bag, loaded, wearable;
+
+        /** The backpack is the root of the item tree and has no row of its own. */
+        Item(long packId) {
+            id = packId;
+            parent = 0; key = -1;
+            graphic = hue = 0; amount = 1;
+            name = "Backpack"; layer = "";
+            bag = true; loaded = wearable = false;
+        }
 
         Item(JSONObject row) {
             id = row.optLong("id");
@@ -50,6 +59,7 @@ final class CompanionInventory {
             amount = Math.max(1, row.optInt("amount", 1));
             bag = row.optBoolean("bag");
             loaded = row.optBoolean("loaded");
+            wearable = row.optBoolean("wearable");
         }
 
         private static String label(JSONObject row, String key, String fallback) {
@@ -63,7 +73,7 @@ final class CompanionInventory {
     final boolean loaded;
     boolean partial, incomplete;
     final List<Item> equipped = new ArrayList<>();
-    final Map<Long, Item> bags = new HashMap<>();
+    final Map<Long, Item> bags = new LinkedHashMap<>();
     private final Map<Long, List<Item>> contents = new HashMap<>();
     private final Map<Long, Long> totals = new HashMap<>();
 
@@ -113,6 +123,33 @@ final class CompanionInventory {
 
     List<Item> children(long container) {
         return contents.getOrDefault(container, Collections.emptyList());
+    }
+
+    /** Only own containers are eligible. Exclude the current location and
+     * the complete subtree of a selected bag, including unopened children. */
+    List<Long> destinations(Item item) {
+        List<Long> result = new ArrayList<>();
+        if (packId <= 0 || item.id == packId || !item.layer.isEmpty()) return result;
+        if (packId != item.parent) result.add(packId);
+        for (Item bag : bags.values()) {
+            if (bag.id == item.parent) continue;
+            Item ancestor = bag;
+            while (ancestor != null && ancestor.id != item.id) ancestor = bags.get(ancestor.parent);
+            if (ancestor == null) result.add(bag.id);
+        }
+        return result;
+    }
+
+    String bagName(long id) {
+        Item bag = bags.get(id);
+        if (bag == null) return "Backpack";
+        // Two visually identical pouches can be side by side. Keep their
+        // identifiers stable even when the client reorders its item list.
+        for (Item other : bags.values()) {
+            if ("Backpack".equalsIgnoreCase(bag.name) || (other != bag && other.name.equalsIgnoreCase(bag.name)))
+                return bag.name + " · #" + Long.toHexString(id);
+        }
+        return bag.name;
     }
 
     String total(Item item) {

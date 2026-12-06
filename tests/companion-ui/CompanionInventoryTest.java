@@ -212,4 +212,149 @@ public class CompanionInventoryTest {
         update(); tap("Track Pearl"); tap("Tracked"); visible("≥2");
         assertEquals("Pearl ≥2", CompanionInventoryView.trackedSummary(context, snapshot));
     }
+    private final java.util.List<String> requests = new java.util.ArrayList<>();
+    private JSONObject delivered;
+    private long nextId = 500;
+    private void enableActions() throws Exception {
+        view.close();
+        view = new CompanionInventoryView(context, null, (state, action, id, destination, amount) -> {
+            delivered = state;
+            requests.add(action + "/" + id + "/" + destination + "/" + amount);
+            return nextId;
+        });
+        context.setContentView(view, new ViewGroup.LayoutParams(width, height));
+        snapshot.put("itemActions", true);
+    }
+    private void waitMs(long ms) {
+        Shadows.shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(ms));
+        layout();
+    }
+    private void reply(long id, String status) throws Exception {
+        snapshot.put("itemResult", new JSONObject().put("id", id).put("status", status));
+        view.update(snapshot);
+        layout();
+    }
+    @Test public void actionsAreExplicitAndUseTheLatestFeedEvenAtTheSameRevision() throws Exception {
+        enableActions();
+        add(BAG, PACK, "Reagent pouch", 3702, 1).put("bag",true).put("loaded",true);
+        add(600, PACK, "Bandages", 3617, 42);
+        add(601, PACK, "Traveler’s cloak", 3618, 1).put("wearable",true);
+        update(); shot("interactive");
+        tap("Track Bandages"); tap("Tracked");
+        absent("Actions for Bandages"); absent("Open in game");
+        tap("Backpack"); tap("Inspect Bandages");
+        absent("Equip"); visible("Move"); shot("item");
+        tap("Use item");  // A stray second tap immediately after selection.
+        assertTrue(requests.isEmpty());
+        waitMs(300);
+        snapshot = new JSONObject(snapshot.toString()).put("seq",88);
+        view.update(snapshot);
+        tap("Use item");
+        assertEquals("use/600/0/1", requests.get(0));
+        assertSame(snapshot, delivered);
+        visible("Request sent…"); absent("Use item"); shot("waiting");
+        reply(499, "sent"); visible("Request sent…");
+        reply(500, "sent"); visible("Sent to the game"); shot("sent");
+        waitMs(1500); visible("Bandages");
+        assertEquals(1, requests.size());
+    }
+    @Test public void browseIsLocalAndOpeningAnyBagRequiresItsOwnExplicitTap() throws Exception {
+        enableActions();
+        inv.put("loaded", false);
+        update(); visible("Tap Open in game to load the contents.");
+        tap("Open in game"); assertEquals("use/"+PACK+"/0/1", requests.get(0));
+        reply(500,"sent"); tap("Close");
+        inv.put("loaded", true);
+        add(BAG, PACK, "Blue bag", 3702, 1).put("bag", true);
+        add(501, BAG, "Nested bag", 3703, 1).put("bag", true);
+        add(502, PACK, "Red bag", 3702, 1).put("bag", true);
+        update();
+        tap("Browse Blue bag"); visible("Nested bag");
+        assertEquals(1, requests.size());
+        shot("nested");
+        tap("Open in game");
+        assertEquals("use/"+BAG+"/0/1", requests.get(1));
+        tap("Close"); tap("Back from Blue bag");
+        tap("Actions for Blue bag"); visible("Open in game");
+        tap("Move"); absent("Move to Blue bag"); absent("Move to Nested bag");
+        absent("Move to Backpack"); visible("Move to Red bag"); tap("Cancel");
+        assertEquals(2, requests.size());
+    }
+    @Test public void partialStackMoveHasAnExplicitReviewAndCannotFollowAChangedInventory() throws Exception {
+        enableActions();
+        JSONObject bandages = add(31, PACK, "Bandages", 3617, 43);
+        add(BAG, PACK, "First aid", 3702, 1).put("bag", true);
+        add(32, BAG, "Reserve", 3702, 1).put("bag", true);
+        add(33, PACK, "Spare pouch", 3702, 1).put("bag", true);
+        update(); tap("Inspect Bandages"); tap("Move"); shot("destinations");
+        absent("Move to Backpack"); visible("Inside First aid");
+        tap("Move to Reserve"); visible("Move 43 of 43"); shot("fullstack");
+        tap("Confirm move");
+        assertTrue(requests.isEmpty());
+        tap("Half"); visible("Move 21 of 43"); tap("Increase"); visible("Move 22 of 43");
+        tap("One"); tap("Decrease"); visible("Move 1 of 43"); tap("All"); tap("Increase");
+        visible("Move 43 of 43"); tap("Half"); shot("partial");
+        waitMs(300); tap("Confirm move");
+        assertEquals("move/31/32/21", requests.get(0));
+        bandages.put("amount", 22);
+        update(); visible("Request sent…"); reply(500,"sent"); tap("Close");
+        tap("Inspect Bandages"); tap("Move"); tap("Move to First aid");
+        visible("Move 22 of 22");
+        View oldConfirm = visible("Confirm move");
+        bandages.put("amount", 20); update();
+        visible("Your pack changed"); oldConfirm.performClick();
+        assertEquals(1, requests.size()); tap("Close"); visible("× 20");
+    }
+    @Test public void equipAndUnequipOnlyFromAnEligibleLiveRow() throws Exception {
+        enableActions();
+        add(44, PACK, "Emerald ring", 3500, 1).put("wearable",true);
+        add(45, 27, "Cloak", 3501, 1).put("layer","Cloak");
+        add(46, 27, "Horse", 3502, 1).put("layer","Mount");
+        add(BAG, PACK, "Starter bag", 3503, 1).put("bag",true);
+        update(); tap("Actions for Emerald ring"); visible("Equip"); absent("Unequip"); shot("wearable");
+        waitMs(270); tap("Equip"); assertEquals("equip/44/0/1", requests.get(0));
+        reply(500, "blocked"); visible("Action blocked"); shot("failed"); tap("Close");
+        tap("Equipped"); visible("Horse"); absent("Actions for Horse");
+        tap("Inspect Cloak"); visible("Unequip"); absent("Equip"); absent("Move"); shot("equipped");
+        waitMs(270); tap("Unequip");
+        assertEquals("unequip/45/"+PACK+"/1", requests.get(1));
+        reply(500, "busy"); visible("Game busy"); tap("Close"); assertEquals(2, requests.size());
+    }
+    @Test public void closingOrLosingTheFeedCancelsTheSheetAndNeverRetries() throws Exception {
+        enableActions();
+        add(77, PACK, "Recall scroll", 8001, 2);
+        update(); tap("Inspect Recall scroll");
+        View stale = visible("Use item"); view.hideActions();
+        waitMs(320); stale.performClick(); absent("Use item"); assertTrue(requests.isEmpty());
+        tap("Inspect Recall scroll"); waitMs(4200); tap("Use item"); visible("Action paused");
+        assertTrue(requests.isEmpty());
+        tap("Close"); update();
+        tap("Inspect Recall scroll"); waitMs(300); tap("Use item");
+        waitMs(4100); visible("No reply yet"); assertEquals(1, requests.size());
+        reply(500, "sent"); visible("No reply yet");
+        view.update(null); layout(); absent("Recall scroll"); absent("No reply yet");
+        update(); tap("Inspect Recall scroll");
+        snapshot.put("itemActions",false);
+        view.update(snapshot); layout(); absent("Use item"); absent("Actions for Recall scroll");
+        visible("Recall scroll"); assertEquals(1, requests.size());
+    }
+    @Test public void narrowMoveToRootAndDuplicateNamesUseSpecificDestinations() throws Exception {
+        enableActions();
+        width = 1080;
+        view.getLayoutParams().width = width;
+        add(BAG, PACK, "First aid", 3702, 1).put("bag",true);
+        add(80, BAG, "Healer's supplies", 3501, 1);
+        add(81, PACK, "Pouch", 3702, 1).put("bag",true);
+        add(82, PACK, "Pouch", 3702, 1).put("bag",true);
+        update(); visible("Browse Pouch · #51"); visible("Actions for Pouch · #52"); shot("duplicate-rows");
+        tap("Browse Pouch · #51"); tap("Back from Pouch · #51");
+        tap("Browse First aid"); tap("Actions for Healer's supplies"); tap("Move");
+        visible("Move to Pouch · #51"); visible("Move to Pouch · #52");
+        absent("Move to First aid"); shot("duplicates");
+        tap("Move to Backpack"); shot("move-single");
+        tap("Back"); tap("Move to Backpack"); waitMs(300); tap("Confirm move");
+        assertEquals("move/80/"+PACK+"/1", requests.get(0));
+        snapshot.put("playerId",28); view.update(snapshot); layout(); absent("Request sent…");
+        reply(500,"sent"); absent("Sent to the game");
+    }
 }

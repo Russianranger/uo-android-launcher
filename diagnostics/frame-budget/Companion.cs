@@ -5,10 +5,10 @@ using System.Text.Json;
 namespace Memento;
 
 // Only the APK's checksum-qualified frame helper is given these environment
-// variables. Never open a game socket, issue a command or modify client data.
-internal sealed class Companion
+// variables. Item requests go through the current client on its game thread.
+internal sealed partial class Companion
 {
-    readonly string file, marker, session;
+    readonly string file, marker, session, itemFile;
     readonly long interval;
     readonly AutoResetEvent wake = new(false);
     CompanionReader reader;
@@ -29,6 +29,7 @@ internal sealed class Companion
         this.file = file;
         this.session = session;
         marker = Path.Combine(Path.GetDirectoryName(file)!, "companion.visible");
+        itemFile = Path.Combine(Path.GetDirectoryName(file)!, "companion.item.json");
         interval = Stopwatch.Frequency / hz;
     }
 
@@ -55,7 +56,8 @@ internal sealed class Companion
     internal void OnUpdate(long now)
     {
         var source = Volatile.Read(ref reader);
-        if (source == null || now < nextSample) return;
+        if (source == null) return;
+        if (!DispatchItem(source, now) && now < nextSample) return;
         nextSample = now + interval;
         try
         {
@@ -90,6 +92,7 @@ internal sealed class Companion
                     {
                         Volatile.Write(ref reader, null);
                         Interlocked.Exchange(ref pending, null);
+                        ResetItems(0);
                         published = null;
                         heartbeat = 0;
                     }
@@ -102,6 +105,7 @@ internal sealed class Companion
                             if (assembly != null) {
                                 bindings = new CompanionReader(assembly);
                                 Trace("model_ready");
+                                Trace(bindings.ItemActionsAvailable ? "item_controls_ready" : "item_controls_unavailable");
                             }
                         }
                         Volatile.Write(ref reader, bindings);
@@ -112,11 +116,13 @@ internal sealed class Companion
                 var sample = Interlocked.Exchange(ref pending, null);
                 // Avoid rewriting a stationary character's full journal and skills
                 // five times a second. Changed vitals still publish immediately.
-                if (sample != null && sample.Source == reader && (now >= heartbeat || sample.Player != published))
+                bool current = sample != null && sample.Source == reader;
+                bool reply = current && ProcessItem(sample, now);
+                if (current && (reply || now >= heartbeat || sample.Player != published))
                 {
                     try
                     {
-                        Publish(sample.Player, ++seq, now);
+                        Publish(sample.Player, ++seq, now, sample.Source.ItemActionsAvailable);
                         if (firstPlayer && sample.Player != null) { firstPlayer = false; Trace("player_published"); }
                         if (firstMap && sample.Player?.Png != null && relativePath != null) {
                             firstMap = false;
@@ -156,9 +162,10 @@ internal sealed class Companion
         catch { return false; }
     }
 
-    void Publish(CompanionReader.Player p, long seq, long now)
+    void Publish(CompanionReader.Player p, long seq, long now, bool itemActions)
     {
         byte[] bytes;
+        var sent = p?.Inventory;
         if (p == null)
         {
             lastPng = null;
@@ -173,7 +180,7 @@ internal sealed class Companion
                 hits = p.Hits, hitsMax = p.HitsMax, stamina = p.Stamina, staminaMax = p.StaminaMax,
                 mana = p.Mana, manaMax = p.ManaMax, weight = p.Weight, weightMax = p.WeightMax,
                 gold = p.Gold, x = p.X, y = p.Y, map = p.Map, mapPath,
-                skills = p.Skills, buffs = p.Buffs, journal = p.Journal, inventory
+                skills = p.Skills, buffs = p.Buffs, journal = p.Journal, inventory, itemActions, itemResult = receipt
             });
             bytes = Encode(p.Inventory);
             // Highly escaped journal, skill and item text can exceed the reader's
@@ -182,18 +189,19 @@ internal sealed class Companion
             if (bytes.Length > 128 * 1024 && p.Inventory is { } full)
             {
                 byte[] baseFrame = Encode(null);
-                // The envelope needs <128 bytes, an item <160 fixed bytes
+                // The envelope needs <128 bytes, an item <208 fixed bytes
                 // plus at most six JSON bytes per UTF-16 code unit of its label.
                 int room = 128 * 1024 - baseFrame.Length - 128, keep = 0;
                 foreach (var row in full.items)
                 {
-                    room -= 160 + 6 * row.name.Length;
+                    room -= 208 + 6 * row.name.Length;
                     if (room < 0) break;
                     keep++;
                 }
-                bytes = Encode(full with { items = full.items[..keep], partial = true,
-                    revision = full.revision + keep + 1 });
-                if (bytes.Length > 128 * 1024) bytes = baseFrame;
+                sent = full with { items = full.items[..keep], partial = true,
+                    revision = full.revision + keep + 1 };
+                bytes = Encode(sent);
+                if (bytes.Length > 128 * 1024) { bytes = baseFrame; sent = null; }
             }
         }
         if (bytes.Length > 128 * 1024) throw new InvalidDataException();
@@ -202,6 +210,7 @@ internal sealed class Companion
         {
             File.WriteAllBytes(temp, bytes);
             File.Move(temp, file, overwrite: true);
+            RememberBag(sent, seq, now);
         }
         finally { if (File.Exists(temp)) File.Delete(temp); }
     }
