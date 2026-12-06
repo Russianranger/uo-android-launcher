@@ -6,13 +6,13 @@ This build can update UO Memento Thor 0.2.23 directly. If you already copied you
 
 If the original Mobile 0.2.22 export stops at rootfs/opt/uo
 1. Keep both apps installed. If playing, log out and select Save & close session. Wait for Runtime off, Server offline and Client off. Close both apps from Android Settings → Apps → Force stop only after they have finished saving.
-2. Save UO-Memento-Backup-Fix.sh from the supplied download or the repository scripts directory into Download. Check the filename has no added suffix. Use either method below.
+2. Save the revised uo-fix2.sh in Download. If using scripts/UO-Memento-Backup-Fix.sh from the repository, rename your downloaded copy to uo-fix2.sh. Use either method below.
    • On a rooted Thor, open regular Termux, outside Ubuntu. Allow Termux storage access if needed with termux-setup-storage. Run
-     sh /sdcard/Download/UO-Memento-Backup-Fix.sh
+     /system/bin/sh /sdcard/Download/uo-fix2.sh
      Grant the one-time Termux superuser prompt if you trust the script.
    • With USB debugging authorized, open a computer terminal in the folder containing the script. Use Command Prompt on Windows. Run
-     adb shell -T sh -s < UO-Memento-Backup-Fix.sh
-3. Look for “Checked Mobile” and the number of repaired folders. If the script stops or reports a permissions problem, keep Mobile installed and save the exact error. Do not grant broad storage permissions to the game or use recursive chmod.
+     adb shell -T sh -s < uo-fix2.sh
+3. The helper starts with “[1/3]” and prints a folder count. Proceed only if it finishes with “[3/3] VERIFIED”. A blank return does not confirm a repair. If the script stops or reports a permissions problem, keep Mobile installed and save the exact error. Do not grant broad storage permissions to the game or use recursive chmod.
 4. Reopen the original Mobile app and retry Journal → Back up & export complete session before pressing Play. If the export fails again, send Journal → Export support logs and the helper output. Keep your full session ZIP private.
 
 The helper runs a fixed process check and switches to Mobile’s own app user using Android run-as. Only known PRoot mount directories with no permission bits receive owner-only access. The helper does not delete content, read save files, transfer credentials or change a running game. Updating Thor alone cannot change Mobile’s files.

@@ -55,7 +55,9 @@ class SessionRepairTest(unittest.TestCase):
         self.assertEqual(result.returncode == 0, ok, (result.stdout, result.stderr))
         self.assertEqual(self.save.read_bytes(), b'retain world')
         self.assertEqual(self.save.stat().st_mode & 0o777, 0o600)
-        return result.stdout
+        if ok:
+            self.assertIn('[3/3] VERIFIED', result.stdout)
+        return result.stdout + result.stderr
 
     def block(self, name):
         p = self.app / name
@@ -63,6 +65,30 @@ class SessionRepairTest(unittest.TestCase):
         p.chmod(0)
         self.addCleanup(p.chmod, 0o700)
         return p
+
+    def test_termux_no_input_or_multiline_support(self):
+        # A root wrapper can lose stdin. v1 silently succeeded in this case.
+        p = self.block(STUBS[0])
+        (self.bin / 'su').write_text(
+            '#!/bin/sh\n[ "$1" = -c ] || exit 8\ncase "$2" in *"\n"*) exit 9 ;; esac\n'
+            'exec sh -c "$2" </dev/null\n')
+        out = self.run_fix(route='termux')
+        self.assertIn('Repaired 1 runtime folders', out)
+        self.assertEqual(p.stat().st_mode & 0o777, 0o700)
+
+    def test_unconfirmed_or_denied_access_never_reports_success(self):
+        p = self.block(STUBS[0])
+        for command, expected in [('exit 0','without verification'),
+                                  ('echo denied >&2; exit 1','denied'),
+                                  ('echo MEMENTO_V2_VERIFIED; exit 14','code 14')]:
+            with self.subTest(command=command):
+                (self.bin / 'su').write_text('#!/bin/sh\n' + command + '\n')
+                out = self.run_fix(route='termux', ok=False)
+                self.assertIn('backup repair v2 started', out)
+                self.assertIn('STOPPED', out)
+                self.assertIn(expected, out)
+                self.assertNotIn('[3/3] VERIFIED', out)
+                self.assertEqual(p.stat().st_mode & 0o777, 0)
 
     def test_all_stubs_and_repeat(self):
         stubs = [self.block(n) for n in STUBS]
