@@ -1,3 +1,9 @@
+# UO Memento Mobile 0.2.24 — Complete session backup fix
+
+After a session closes, a PRoot mount directory can remain inaccessible to the app. Session export now repairs those specific directories before reading them. Unrelated unreadable data still stops the export. The error identifies the affected path.
+
+The Thor trial updates 0.2.23 in place. Mobile 0.2.22 is a separate app. Follow the [one-time recovery steps](UO-Memento-Mobile-0.2.24-Instructions.txt) if its export stops at `rootfs/opt/uo`.
+
 # UO Memento Mobile 0.2.23 — Thor companion test
 
 An optional lower-screen display adds a touch map, persistent vitals, character status and effects, skills with session changes, and the recent in-game journal. Turn it on in Client → Client options with Smooth world loading enabled. The gear menu hides or shows the display during play. No new Realm build or graphics changes are needed.

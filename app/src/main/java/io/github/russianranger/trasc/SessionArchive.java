@@ -73,6 +73,43 @@ final class SessionArchive {
         for(int i=0;i<MODE_BITS.length;i++)if((value&(1<<i))!=0)permissions.add(MODE_BITS[i]);Files.setPosixFilePermissions(path,permissions);
     }
     private static boolean exists(Path path){return Files.exists(path,LinkOption.NOFOLLOW_LINKS);}
+    // PRoot creates missing bind destinations with mode 000. If it exits before
+    // cleanup, walkFileTree cannot even open the directory to call preVisitDirectory.
+    // These are guest destinations from RuntimeManager and ClientRuntime. The
+    // persistent data bound over them lives elsewhere, e.g. work/server.
+    private static List<String> bindChildren(String parent) {
+        switch(parent) {
+            case "rootfs":return Arrays.asList("dev","proc","work","tmp");
+            case "rootfs/opt":return Collections.singletonList("uo");
+            case "work/client/runtime-fex-v1":return Arrays.asList("dev","proc","sys","client","dotnet","prefix","session","logs","tmp");
+            case "work/client/runtime-fex-v1/opt":return Collections.singletonList("uo-client");
+            default:return Collections.emptyList();
+        }
+    }
+    private static void prepareBindChildren(Path directory,String name)throws IOException {
+        // Only inspect direct children of a real directory reached by the
+        // no-follow walk after shutdown. Never resolve an unvisited ancestor.
+        for(String child:bindChildren(name)) {
+            Path path=directory.resolve(child);
+            PosixFileAttributes attrs;
+            try{attrs=Files.readAttributes(path,PosixFileAttributes.class,LinkOption.NOFOLLOW_LINKS);}
+            catch(NoSuchFileException absent){continue;}
+            catch(IOException failure){throw cannotRead(name+"/"+child,failure);}
+            if(attrs.isDirectory()&&attrs.permissions().isEmpty()) {
+                // Keep any unexpected files inside. Never skip a failed subtree.
+                try{chmod(path,0700);}
+                catch(IOException failure){throw cannotRead(name+"/"+child,failure);}
+            }
+        }
+    }
+    private static int restoreDirectoryMode(Entry entry) {
+        int split=entry.name.lastIndexOf('/');
+        if(entry.mode==0&&split>0&&bindChildren(entry.name.substring(0,split)).contains(entry.name.substring(split+1)))return 0700;
+        return entry.mode;
+    }
+    private static IOException cannotRead(String name,IOException cause) {
+        return new IOException("Cannot read "+name+". Complete backup stopped. Keep this app installed and export support logs from Journal.",cause);
+    }
     private static void space(File directory,long needed)throws IOException {
         if(needed<0||needed>directory.getUsableSpace()-RESERVE)throw new IOException("Not enough storage for the complete session. Free space and retry.");
     }
@@ -180,8 +217,26 @@ final class SessionArchive {
                         }else throw new IOException("Stop all processes before backing up: "+entry.name);
                         writer.write(entry.line());if(count[0]%250==0)report.update("Backing up · "+count[0]+" files");
                     }
-                    @Override public FileVisitResult preVisitDirectory(Path path,BasicFileAttributes attributes)throws IOException {if(skipped(path))return FileVisitResult.SKIP_SUBTREE;add(path,attributes);return FileVisitResult.CONTINUE;}
-                    @Override public FileVisitResult visitFile(Path path,BasicFileAttributes attributes)throws IOException {if(!skipped(path))add(path,attributes);return FileVisitResult.CONTINUE;}
+                    @Override public FileVisitResult preVisitDirectory(Path path,BasicFileAttributes attributes)throws IOException {
+                        if(skipped(path))return FileVisitResult.SKIP_SUBTREE;
+                        prepareBindChildren(path,base.relativize(path).toString());
+                        add(path,attributes);
+                        return FileVisitResult.CONTINUE;
+                    }
+                    @Override public FileVisitResult visitFileFailed(Path path,IOException error)throws IOException {
+                        throw cannotRead(base.relativize(path).toString(),error);
+                    }
+                    @Override public FileVisitResult postVisitDirectory(Path path,IOException error)throws IOException {
+                        if(error!=null)throw cannotRead(base.relativize(path).toString(),error);
+                        return FileVisitResult.CONTINUE;
+                    }
+                    @Override public FileVisitResult visitFile(Path path,BasicFileAttributes attributes)throws IOException {
+                        if(!skipped(path)) {
+                            try{add(path,attributes);}
+                            catch(AccessDeniedException error){throw cannotRead(base.relativize(path).toString(),error);}
+                        }
+                        return FileVisitResult.CONTINUE;
+                    }
                 });
             }
             writer.flush();if(Files.size(index)>MAX_INDEX)throw new IOException("Session index exceeds limits");
@@ -362,7 +417,7 @@ final class SessionArchive {
             Files.walkFileTree(stage,new SimpleFileVisitor<Path>() {
                 @Override public FileVisitResult postVisitDirectory(Path path,IOException error)throws IOException {if(error!=null)throw error;syncDirectory(path);return FileVisitResult.CONTINUE;}
             });
-            dirs.sort((a,b)->Integer.compare(b.name.length(),a.name.length()));for(Entry entry:dirs){Path path=destination(stage,entry.name);chmod(path,entry.mode);syncDirectory(path);}
+            dirs.sort((a,b)->Integer.compare(b.name.length(),a.name.length()));for(Entry entry:dirs){Path path=destination(stage,entry.name);chmod(path,restoreDirectoryMode(entry));syncDirectory(path);}
             preferenceBytes(readText(stage.resolve(PREFERENCES),MAX_PREFERENCES));
             durableWrite(stage.resolve("verified.properties"),propertiesBytes(inventory.manifest));
             progress.update("Complete session verified; ready to restore");return report(inventory.manifest,archive);

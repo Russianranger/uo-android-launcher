@@ -11,8 +11,8 @@ android {
         manifestPlaceholders = [launcherLabel: thorTrial ? 'UO Memento Thor' : 'UO Memento Mobile']
         minSdk 26
         targetSdk 35
-        versionCode 39
-        versionName '0.2.23'
+        versionCode 40
+        versionName '0.2.24'
         ndk { abiFilters 'arm64-v8a' }
     }
     buildTypes { release { minifyEnabled false } }

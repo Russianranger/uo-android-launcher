@@ -1,0 +1,35 @@
+UO Memento 0.2.24 • Thor second screen
+
+The test APK labeled UO Memento Thor uses its own Android app ID. Keep UO Memento Mobile installed. The original character remains in that app. Both copies run local servers on the same port, so close one session before playing the other. Progress in each copy stays independent.
+
+This build can update UO Memento Thor 0.2.23 directly. If you already copied your character successfully, keep using that copy. Importing an older session would replace progress.
+
+If the original Mobile 0.2.22 export stops at rootfs/opt/uo
+1. Keep both apps installed. If playing, log out and select Save & close session. Wait for Runtime off, Server offline and Client off. Close both apps from Android Settings → Apps → Force stop only after they have finished saving.
+2. Save UO-Memento-Backup-Fix.sh from the supplied download or the repository scripts directory into Download. Check the filename has no added suffix. Use either method below.
+   • On a rooted Thor, open regular Termux, outside Ubuntu. Allow Termux storage access if needed with termux-setup-storage. Run
+     sh /sdcard/Download/UO-Memento-Backup-Fix.sh
+     Grant the one-time Termux superuser prompt if you trust the script.
+   • With USB debugging authorized, open a computer terminal in the folder containing the script. Use Command Prompt on Windows. Run
+     adb shell -T sh -s < UO-Memento-Backup-Fix.sh
+3. Look for “Checked Mobile” and the number of repaired folders. If the script stops or reports a permissions problem, keep Mobile installed and save the exact error. Do not grant broad storage permissions to the game or use recursive chmod.
+4. Reopen the original Mobile app and retry Journal → Back up & export complete session before pressing Play. If the export fails again, send Journal → Export support logs and the helper output. Keep your full session ZIP private.
+
+The helper runs a fixed process check and switches to Mobile’s own app user using Android run-as. Only known PRoot mount directories with no permission bits receive owner-only access. The helper does not delete content, read save files, transfer credentials or change a running game. Updating Thor alone cannot change Mobile’s files.
+
+Copy an existing 0.2.22 session
+1. In UO Memento Mobile, log out. Open Journal → Back up & export complete session. Save the ZIP outside the app. This includes your client, runtimes, world, settings and account files. Keep the ZIP private.
+2. Install the signed UO Memento Thor APK. In this new app, open Journal → Import & preview session ZIP. Review the contents, then restore into the new installation. Allow enough free space for the original app, exported archive, temporary import and uncompressed files.
+3. Confirm that the character loads in the new copy. A complete session export does not need a new Realm compile or a fresh client import. A save-only ZIP lacks the runtime and client.
+
+Use the companion
+1. On your Thor, turn on the bottom screen. Open Client → Client options. Enable Thor second screen and leave Smooth world loading on. Select Map, Status, Skills or Journal as the first page. Choose 5 Hz for normal use or 2 Hz to reduce work. Persistent vitals are optional.
+2. Start a fresh client with Play Memento. The top screen keeps its resolution, HUD and controller configuration. Use the gear menu to hide or restore the companion during play.
+3. Log in. If the map shows only your coordinates, open the in-game World Map once for that area and let it finish. You can close it afterward. Pinch, drag, use +/− or tap Recenter on the lower display. Open Skills once in TazUO if it has not supplied the skill list.
+4. Status shows health, mana, stamina, weight, gold and effects. Skills shows current data and gains where a login baseline exists. Journal shows recent in-game messages. The companion is read-only and runs locally.
+
+Compatibility and testing
+• The feed depends on the checksum-matched TazUO 5.2.0 client and the existing Smooth world loading helper. An unsupported client keeps its normal single-screen path. The panel requires one eligible 1240 × 1080 secondary display, in either orientation.
+• Keep the optional SDL update off. No change to graphics, FPS, resolution or gump space is required.
+• Check that you can hold movement while changing pages, take damage and heal, walk between areas, hide/show, sleep/wake, log out and switch characters. Verify the correct character appears after relaunch.
+• If a page fails, note which one and what happened. Export Journal → Export support logs after the test. Do not send your complete session ZIP as a diagnostic.

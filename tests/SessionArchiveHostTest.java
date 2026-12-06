@@ -133,6 +133,84 @@ public final class SessionArchiveHostTest {
         Files.createDirectory(transaction);Files.createDirectory(transaction.resolve("old-work"));
         rejected(()->SessionArchive.recover(home.toFile(),preferences),"missing recovery journal with previous data");check(Files.exists(transaction.resolve("old-work")),"Corrupt journal discarded previous data");
     }
+    static void bindPlaceholders(Path base)throws Exception {
+        Path home=Files.createDirectory(base.resolve("stopped-guests"));
+        fixture(home);
+        String client="work/client/runtime-fex-v1/";
+        String[] binds={"rootfs/opt/uo","rootfs/work","rootfs/dev","rootfs/proc","rootfs/tmp",
+            client+"opt/uo-client",client+"client",client+"prefix",client+"dotnet",client+"session",
+            client+"logs",client+"dev",client+"proc",client+"sys",client+"tmp"};
+        // Simulate the exact guest directories left behind after an interrupted
+        // PRoot shutdown. An unexpected child must still be included in the ZIP.
+        write(home,"rootfs/opt/uo/unexpected","preserve me");
+        for(String name:binds)SessionArchive.chmod(Files.createDirectories(home.resolve(name)),0);
+        File archive=home.resolve("work/exports/repaired.zip").toFile();
+        SessionArchive.create(home.toFile(),archive,"test","{}",QUIET);
+        SessionArchive.preview(archive);
+        Path stage=base.resolve("repaired-stage");
+        SessionArchive.restore(archive,stage.toFile(),QUIET);
+        for(String name:binds) {
+            check(SessionArchive.mode(home.resolve(name))==0700,"Guest bind was not repaired: "+name);
+            check(SessionArchive.mode(stage.resolve(name))==0700,"Restored incorrect bind permissions: "+name);
+        }
+        check(Files.readString(stage.resolve("rootfs/opt/uo/unexpected")).equals("preserve me"),"Bind contents lost");
+        check(Files.mismatch(stage.resolve("work/server/Saves/world.bin"),home.resolve("work/server/Saves/world.bin"))==-1,"World changed");
+
+        // A legacy archive may already contain a mode-000 directory record.
+        Map<String,byte[]> entries=members(archive);
+        String index=new String(entries.get(SessionArchive.INDEX),StandardCharsets.UTF_8);
+        String suffix="\t0\t-\t"+encoded("rootfs/opt/uo")+"\t\n";
+        String legacy=index.replace("D\t448"+suffix,"D\t0"+suffix);
+        check(!legacy.equals(index),"Missing bind entry in index");
+        entries.put(SessionArchive.INDEX,legacy.getBytes(StandardCharsets.UTF_8));
+        File old=zip(base.resolve("legacy-bind.zip"),entries);
+        Path restored=base.resolve("legacy-stage");
+        SessionArchive.restore(old,restored.toFile(),QUIET);
+        check(SessionArchive.mode(restored.resolve("rootfs/opt/uo"))==0700,"Legacy bind stayed inaccessible");
+        check(Files.readString(restored.resolve("rootfs/opt/uo/unexpected")).equals("preserve me"),"Legacy content lost");
+    }
+    static void bindBoundaries(Path base)throws Exception {
+        Path home=Files.createDirectory(base.resolve("bind-boundaries"));
+        fixture(home);
+        Path guest=home.resolve("rootfs");
+        // Use an excluded subtree for sentinels, both as a bind target and as
+        // a child of a symlinked ancestor. Neither path may become accessible.
+        Path sentinel=Files.createDirectories(guest.resolve("tmp/sentinel"));
+        for(String name:new String[]{"work","uo"})SessionArchive.chmod(Files.createDirectory(sentinel.resolve(name)),0);
+        Files.createSymbolicLink(guest.resolve("opt"),Path.of("tmp/sentinel"));
+        Files.createSymbolicLink(guest.resolve("work"),Path.of("tmp/sentinel/work"));
+        SessionArchive.chmod(Files.createDirectory(guest.resolve("proc")),0750);
+        File archive=home.resolve("work/exports/boundaries.zip").toFile();
+        SessionArchive.create(home.toFile(),archive,"test","{}",QUIET);
+        for(String name:new String[]{"work","uo"})check(SessionArchive.mode(sentinel.resolve(name))==0,"Changed symlink target: "+name);
+        check(SessionArchive.mode(guest.resolve("proc"))==0750,"Changed existing nonzero mode");
+        check(!Files.exists(guest.resolve("dev")),"Created unneeded bind directory");
+
+        write(home,"rootfs/dev","ordinary file at a guest bind path");
+        write(home,"rootfs/opt-mirror/uo/protected","unrelated runtime state");
+        for(String name:new String[]{"rootfs/dev","rootfs/opt-mirror/uo","work/server/Saves"}) {
+            Path path=home.resolve(name);
+            int mode=SessionArchive.mode(path);
+            SessionArchive.chmod(path,0);
+            File denied=home.resolve("work/exports/denied.zip").toFile();
+            try {
+                if(Files.isReadable(path)) { // A privileged test runner may bypass mode bits.
+                    SessionArchive.create(home.toFile(),denied,"test","{}",QUIET);
+                    Files.delete(denied.toPath());
+                } else {
+                    try{SessionArchive.create(home.toFile(),denied,"test","{}",QUIET);throw new AssertionError("Skipped inaccessible "+name);}
+                    catch(IOException expected) {
+                        check(expected.getMessage().contains(name)&&expected.getMessage().contains("support logs"),"Unhelpful backup error: "+expected);
+                        check(expected.getCause() instanceof AccessDeniedException,"Lost permission failure");
+                    }
+                    check(!denied.exists(),"Failed backup left a partial ZIP");
+                }
+                check(SessionArchive.mode(path)==0,"Changed unrelated permissions: "+name);
+            }finally{SessionArchive.chmod(path,mode);}
+        }
+        check(Files.readString(home.resolve("work/server/Saves/world.bin")).endsWith("Saves/world.bin"),"Original save lost");
+        SessionArchive.preview(archive);
+    }
     static void malicious(Path base,Path original,File archive)throws Exception {
         Path bad=base.resolve("bad");Files.createDirectory(bad);
         unsafeEntry(bad,archive,"traversal","work/../outside","../outside");unsafeEntry(bad,archive,"absolute-path","/etc/passwd","../outside");
@@ -172,6 +250,7 @@ public final class SessionArchiveHostTest {
             String prefs="{\"launch\":{\"renderer\":\"turnip\"},\"source\":{\"source\":\"custom\",\"repository\":\"https://github.com/example/server.git\",\"ref\":\"main\"}}";
             File archive=home.resolve("work/exports/memento-session-test.zip").toFile();SessionArchive.create(home.toFile(),archive,"test",prefs,QUIET);
             roundtrip(base,home,archive,prefs);rollback(base,archive);durableDecisionRecovery(base,archive);malicious(base,home,archive);
+            bindPlaceholders(base);bindBoundaries(base);
             // Android files paths can contain /data/data aliases. Resolve the home
             // once, then preserve its contents without following guest symlinks.
             Path alias=base.resolve("home-alias");Files.createSymbolicLink(alias,home);

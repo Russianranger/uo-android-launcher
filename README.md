@@ -1,10 +1,12 @@
 # UO Memento Mobile
 
-## Thor companion test · 0.2.23
+## Thor companion test · 0.2.24
 
 **Client → Client options → Thor second screen** adds a read-only Map, Status, Skills and Journal on the lower touchscreen. The setting defaults off. With the supported TazUO 5.2.0 client and Smooth world loading enabled, the existing game update helper captures player state at up to 2 or 5 Hz. No second game client, Realm changes or external connection are needed. The top screen keeps its current display and input settings.
 
-The separately signed **UO Memento Thor** test build installs alongside 0.2.22. Keep your existing app installed. Use a complete session export from the original app and preview/restore it into the test app. Only run one local Realm at a time. See [installation and device checks](docs/UO-Memento-Mobile-0.2.23-Instructions.txt) and [implementation and tests](docs/THOR-COMPANION.md).
+The separately signed **UO Memento Thor** test build installs alongside 0.2.22. Keep your existing app installed. Use a complete session export from the original app and preview/restore it into the test app. Only run one local Realm at a time. See [installation and device checks](docs/UO-Memento-Mobile-0.2.24-Instructions.txt) and [implementation and tests](docs/THOR-COMPANION.md).
+
+For a 0.2.22 backup that stops at `rootfs/opt/uo`, see the [one-time, offline backup repair](docs/UO-Memento-Mobile-0.2.24-Instructions.txt). The new app automatically repairs inaccessible PRoot mount folders during its own backups. The original app keeps its own private data.
 
 ## Official release 0.2.22
 
