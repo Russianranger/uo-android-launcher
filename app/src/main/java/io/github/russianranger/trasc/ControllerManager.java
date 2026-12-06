@@ -54,6 +54,9 @@ final class ControllerManager implements InputManager.InputDeviceListener {
             .put("actions",new JSONArray(ControllerInput.ACTIONS)).put("presets",presets()).put("active",input.active()).put("error",loadError)
             .put("current_layer",input.currentLayer()).put("current_layer_name",input.layerName()).put("max_layers",ControllerInput.MAX_LAYERS);
     }
+    // Layer and binding objects are immutable. Edits install a new list on the UI thread.
+    List<ControllerInput.Layer> companionLayers(){return Collections.unmodifiableList(layers);}
+    int companionActiveLayer(){return input.currentLayer();}
     String layerLabel(){return (input.currentLayer()+1)+"/"+input.layerCount()+" · "+input.layerName();}
     static JSONObject preset(String name)throws JSONException {
         if(name.equals("thor"))return serialize(ControllerInput.defaultLayers(),.2f,700);

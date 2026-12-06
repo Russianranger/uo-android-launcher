@@ -6,6 +6,7 @@ import java.util.*;
 final class DisplayInput {
     interface Sink {
         void key(int symbol,boolean down);void pointer(int x,int y,int buttons);
+        void shortcut(int modifier,int key);
         default boolean relative(int dx,int dy,int buttons){return false;}
         default boolean buttons(int buttons){return false;}
     }
@@ -29,6 +30,23 @@ final class DisplayInput {
             case "Minus":return '-';case "Equal":return '=';case "BracketLeft":return '[';case "BracketRight":return ']';case "Semicolon":return ';';case "Quote":return '\'';
             case "Comma":return ',';case "Period":return '.';case "Slash":return '/';case "Backslash":return '\\';case "Backquote":return '`';default:return 0;
         }
+    }
+    /** A complete, instantaneous lower-screen key tap. Never release a key held
+     * by the pad or physical keyboard, or combine with a modifier already down. */
+    boolean tapShortcut(String action) {
+        if(action==null || !ControllerInput.ACTIONS.contains(action))return false;
+        int split=action.indexOf('+');
+        int modifier=split<0 ? 0 : symbol(action.substring(0,split));
+        int key=symbol(action.substring(split+1));
+        if(key==0 || isModifier(key) || (split>=0 && !isModifier(modifier)))return false;
+        if(keyCounts.containsKey(key) || (key>='a' && key<='z' && keyCounts.containsKey(key-32)))return false;
+        for(int held:keyCounts.keySet())if(isModifier(held))return false;
+        if(modifier==0xffe1 && key>='a' && key<='z')key-=32;
+        sink.shortcut(modifier,key);
+        return true;
+    }
+    private static boolean isModifier(int key) {
+        return (key>=0xffe1 && key<=0xffe4) || key==0xffe9 || key==0xffea;
     }
     void action(String action,boolean down) {
         if(action.startsWith("Mouse")){mouse("pad:"+action,action.equals("MouseLeft")?1:action.equals("MouseRight")?4:2,down);return;}

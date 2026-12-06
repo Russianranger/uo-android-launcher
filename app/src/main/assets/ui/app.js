@@ -5,18 +5,34 @@ const readActions=new Set(['read_log','export_logs','controller_open','client_vi
 function call(operation,args={}){return new Promise((resolve,reject)=>{const id=String(++sequence);pending.set(id,{resolve,reject});if(window.Memento)Memento.call(id,operation,JSON.stringify(args));else{pending.delete(id);reject(new Error('Open this screen inside UO Memento Mobile.'));}});}
 window.nativeReply=(id,value)=>{const p=pending.get(id);if(!p)return;pending.delete(id);value.ok?p.resolve(value.result):p.reject(new Error(value.error));};
 function notice(text,error=false){$('notice').textContent=text;$('notice').classList.toggle('error',error);}
+const shortcutLabels=Array.from({length:12},(_,i)=>{
+    const label=document.createElement('label'),input=document.createElement('input');
+    label.textContent='F'+(i+1);
+    input.type='text';input.id='companion-f'+(i+1);input.maxLength=22;
+    input.autocomplete='off';input.spellcheck=false;input.setAttribute('aria-describedby','companion-label-help');
+    input.addEventListener('input',saveOptions);
+    label.appendChild(input);$('companion-labels').appendChild(label);
+    return input;
+});
+function shortcutLabel(value){
+    if(typeof value!=='string')return '';
+    // A restored label must stay plain text and cannot reorder the key name.
+    return Array.from(value.replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g,'').trim()).slice(0,22).join('');
+}
 function companionOptions(){
     return {
         companion_enabled:$('companion-enabled').checked,
         companion_page:$('companion-page').value,
         companion_vitals:$('companion-vitals').checked,
-        companion_hz:Number($('companion-hz').value)
+        companion_hz:Number($('companion-hz').value),
+        companion_labels:shortcutLabels.map(input=>shortcutLabel(input.value))
     };
 }
 function renderCompanion(){
     const enabled=$('companion-enabled').checked;
     $('companion-fields').hidden=!enabled;
     for(const id of ['companion-page','companion-vitals','companion-hz'])$(id).disabled=!enabled;
+    for(const input of shortcutLabels)input.disabled=!enabled;
     const status=$('companion-status'),last=clientState.launch?.companion;
     let message='';
     if(enabled&&!$('frame-budget').checked)message='Turn on Smooth world loading below and restart the client to use the second screen.';
@@ -28,9 +44,12 @@ function renderCompanion(){
 function applyCompanionOptions(value){
     // An older session backup never opted in, even if the current session did.
     $('companion-enabled').checked=value?.companion_enabled===true;
-    $('companion-page').value=['map','status','skills','journal'].includes(value?.companion_page)?value.companion_page:'map';
+    const page=$('companion-page');
+    page.value=[...page.options].some(option=>option.value===value?.companion_page)?value.companion_page:'map';
     $('companion-vitals').checked=value?.companion_vitals!==false;
     $('companion-hz').value=value?.companion_hz===2?'2':'5';
+    const labels=Array.isArray(value?.companion_labels)?value.companion_labels:[];
+    shortcutLabels.forEach((input,i)=>input.value=shortcutLabel(labels[i]));
     renderCompanion();
 }
 function options(mode='client'){return{...companionOptions(),runtime_backend:'fex-arm64ec-1',pacing_revision:1,mode,renderer:$('renderer').value,resolution:$('resolution').value,presentation_mode:$('presentation').value,dirty_regions:$('dirty-regions').checked,display_fps:Number($('fps').value),audio:$('audio').checked,smooth_audio:$('smooth-audio').checked,music_cache:$('music-cache').checked,frame_budget:$('frame-budget').checked,map_metadata_cache:$('map-metadata-cache').checked,audio_driver:$('audio-driver').value,proot_acceleration:$('client-acceleration').checked,gump_space:$('gump-space').checked,managed_diagnostics:$('managed-diagnostics').checked,render_trace:$('render-trace').checked,sdl_graphics_fixes:$('sdl-graphics-fixes').checked,cold_trace:$('cold-trace').checked};}

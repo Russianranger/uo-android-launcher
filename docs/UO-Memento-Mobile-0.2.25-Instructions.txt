@@ -1,0 +1,52 @@
+UO Memento Thor 0.2.25 · Pack and Actions
+
+Updating the Thor build
+
+1. Use Save & close session and wait for the server and client to stop.
+2. Install the signed UO-Memento-Thor-0.2.25-arm64.apk over UO Memento Thor
+   0.2.23 or 0.2.24. Android should offer an update. If it refuses, keep
+   the installed app and its data. Check that the APK is the Thor build.
+3. Launch the same realm and character as before. No new realm, import,
+   restore or runtime rebuild is required. Mobile and Thor have separate
+   app data. The regular Mobile build cannot update the Thor package.
+
+Using the lower screen
+
+Leave Thor second screen and Smooth world loading enabled in Client →
+Client options. The supported TazUO 5.2.0 client provides the live data.
+You can choose any of the six pages at launch and keep the vitals strip
+visible. The in-game gear menu can hide or show the companion.
+
+Pack
+  Open your backpack in the game, then tap Pack below. Open a nested bag
+  in the game once if its contents are missing. Tap a bag on the lower
+  screen to browse it, its heading to go back or Backpack to return to the
+  top. Equipped shows gear by slot. Weight is shown in all three views.
+
+  Tap the star beside a supply to follow its total. Tracked lists up to
+  24 favorites per character on this installation. The first three also
+  appear on Map and Status. Unstar and star again to move an item to the end.
+  Totals combine items with matching art and color in known backpack bags.
+  Similar-looking variants can count together. Equipped and bank items
+  are excluded. A ≥ count is a lower bound and ? means unknown. Large
+  inventories may be partial. The page refreshes about once a second.
+  Game actions such as moving or equipping gear still use the main screen.
+
+Actions
+  Assign a macro to an unused function key in TazUO. In Client → Client
+  options → Thor second screen → F1–F12 button labels, give it a matching
+  name. Launch the client to apply changes to labels. A label is a reminder.
+  Each button sends the corresponding key. Choose Controller to see the
+  keyboard shortcuts in your mappings. Use the arrows to browse layers and
+  tap the layer heading to resume following your controller.
+
+  Try a harmless action such as opening the spellbook. Return focus to the
+  game, close any launcher controls and release held modifier keys first.
+  The companion pauses input if the game feed becomes stale or unavailable.
+  You can continue to move using the main controls.
+
+Checks on the Thor
+
+Compare two stacks in separate bags with Tracked, use one item in the game
+and check Map for the updated count. Try a shortcut while walking. Hide
+and reopen the companion, then save, close and relaunch to check favorites.

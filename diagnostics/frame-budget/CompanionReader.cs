@@ -8,14 +8,14 @@ namespace Memento;
 // Read the active TazUO 5.2.0 instance in its own load context. Accessors are
 // bound once on the worker. Only Update reads the live game collections, and
 // immutable strings and copied rows are the only data passed to the publisher.
-internal sealed class CompanionReader
+internal sealed partial class CompanionReader
 {
     internal sealed record Skill(int id, string name, decimal @base, decimal value, decimal cap, decimal? gain);
     internal sealed record Buff(int id, string name);
     internal sealed record Line(string name, string text, string time);
     internal sealed record Player(uint Id, string Name, int Hits, int HitsMax,
         int Stamina, int StaminaMax, int Mana, int ManaMax, int Weight, int WeightMax,
-        uint Gold, int X, int Y, int Map, string Png, Skill[] Skills, Buff[] Buffs, Line[] Journal);
+        uint Gold, int X, int Y, int Map, string Png, Skill[] Skills, Buff[] Buffs, Line[] Journal, Inventory Inventory);
 
     sealed class Members
     {
@@ -41,6 +41,8 @@ internal sealed class CompanionReader
     }
 
     readonly Members world, player, skill, buff, journal, line, map;
+    readonly InventorySource inventorySource;
+    Inventory inventory;
     uint playerId;
     long nextDetails;
     DateTime journalFloor;
@@ -60,6 +62,8 @@ internal sealed class CompanionReader
         journal = new(Game("Managers.JournalManager"), "Entries");
         line = new(Game("Managers.JournalEntry"), "Name", "Text", "Time");
         map = new(Game("Map.Map"), "_mapPngLock", "_mapPngCache");
+        // An unavailable item model must not disable the other pages.
+        try { inventorySource = new InventorySource(Game); } catch { inventorySource = null; }
     }
 
     int lastMap = -1;
@@ -76,7 +80,7 @@ internal sealed class CompanionReader
                 journalFloor = (DateTime)line.Get(history[history.Count - 1], "Time");
             playerId = id;
             nextDetails = 0;
-            skills = []; buffs = []; lines = []; png = null;
+            skills = []; buffs = []; lines = []; png = null; inventory = null;
         }
         if (p == null || id == 0) return null;
         int facet = world.Number(current, "MapIndex");
@@ -89,11 +93,13 @@ internal sealed class CompanionReader
             buffs = ReadBuffs(p);
             lines = ReadJournal();
             png = MapPath(facet);
+            try { inventory = inventorySource?.Read(current, p, id, inventory); }
+            catch { inventory = null; } // Never continue showing an old bag after a read error.
         }
         int N(string name) => player.Number(p, name);
         return new Player(id, player.Text(p, "Name", 64), N("Hits"), N("HitsMax"), N("Stamina"),
             N("StaminaMax"), N("Mana"), N("ManaMax"), N("Weight"), N("WeightMax"),
-            (uint)player.Get(p, "Gold"), N("X"), N("Y"), facet, png, skills, buffs, lines);
+            (uint)player.Get(p, "Gold"), N("X"), N("Y"), facet, png, skills, buffs, lines, inventory);
     }
 
     Skill[] ReadSkills(object p)

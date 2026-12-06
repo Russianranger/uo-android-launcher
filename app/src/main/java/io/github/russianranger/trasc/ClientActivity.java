@@ -13,7 +13,7 @@ import java.io.*;
 import java.util.concurrent.*;
 
 /** The embedded Wine display. Android Back returns to management without killing the server. */
-public final class ClientActivity extends Activity {
+public final class ClientActivity extends Activity implements CompanionActionsView.Host {
     private ClientRuntime runtime;
     private ControllerManager controller;
     private ClientView display;
@@ -128,6 +128,15 @@ public final class ClientActivity extends Activity {
         }else getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY|View.SYSTEM_UI_FLAG_FULLSCREEN|View.SYSTEM_UI_FLAG_HIDE_NAVIGATION|View.SYSTEM_UI_FLAG_LAYOUT_STABLE|View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN|View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
     }
     private boolean gameInputActive(){return hasWindowFocus()&&!menuOpen&&!keyboardOpen&&!mappingsOpen&&!commandPending&&!failureShown;}
+    @Override public java.util.List<ControllerInput.Layer> layers(){return controller.companionLayers();}
+    @Override public int activeLayer(){return controller.companionActiveLayer();}
+    @Override public String functionLabel(int number){return runtime.companionLabel(number);}
+    @Override public boolean tap(String action) {
+        if(companion==null || !companion.canTap() || !gameInputActive() || displayError!=null ||
+                !runtime.alive() || display.closed || display.connection==null ||
+                !CompanionActionsView.allowed(action))return false;
+        return display.input.tapShortcut(action);
+    }
     private void setMenuOpen(boolean open){
         menuOpen=open;menuLayer.setVisibility(open?View.VISIBLE:View.GONE);
         gear.setContentDescription(open?"Close client controls":"Open client controls");gear.setAlpha(open?1f:.78f);
@@ -220,6 +229,7 @@ public final class ClientActivity extends Activity {
         private volatile RelativeInput relative;
         private volatile boolean closed;
         final DisplayInput input=new DisplayInput(new DisplayInput.Sink(){
+            public void shortcut(int modifier,int key){send(r->r.shortcut(modifier,key));}
             public void key(int sym,boolean down){send(r->r.key(sym,down));}
             public void pointer(int x,int y,int buttons){if(!sendRelative(0,x,y,buttons))send(r->r.pointer(x,y,buttons));}
             public boolean relative(int dx,int dy,int buttons){return sendRelative(1,dx,dy,buttons);}

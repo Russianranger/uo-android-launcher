@@ -21,6 +21,11 @@ final class ClientRuntime {
     // These describe the running client. A settings edit only applies on the next launch.
     volatile boolean companionEnabled, companionVitals = true;
     volatile String companionPage = "map", companionSession = "";
+    private volatile String[] companionLabels = new String[0];
+    String companionLabel(int number) {
+        String[] labels = companionLabels;
+        return number >= 1 && number <= labels.length ? labels[number - 1] : "";
+    }
     volatile String status="Install the FEX client runtime to use the new engine.";
     private volatile Process process;
     private GraphicsBridge graphics;
@@ -98,7 +103,9 @@ final class ClientRuntime {
             request.put("runtime_backend",RUNTIME_ID);
             companionEnabled = mode.equals("client") && fexOptions && Boolean.TRUE.equals(options.opt("companion_enabled"));
             String page = options.optString("companion_page", "map");
-            companionPage = Arrays.asList("map", "skills", "status", "journal").contains(page) ? page : "map";
+            companionPage = Arrays.asList("map", "skills", "status", "journal", "inventory", "actions").contains(page) ? page : "map";
+            // Captions are local display text. Never send them to Wine, game input or support logs.
+            companionLabels = CompanionLabels.read(companionEnabled ? options.optJSONArray("companion_labels") : null);
             companionVitals = options.optBoolean("companion_vitals", true);
             companionSession = companionEnabled ? UUID.randomUUID().toString().replace("-", "") : "";
             request.put("companion_enabled", companionEnabled).put("companion_page", companionPage)

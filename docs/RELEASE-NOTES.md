@@ -1,3 +1,11 @@
+# UO Memento Thor 0.2.25 — Pack, tracking and touch shortcuts
+
+Pack shows loaded bags, stacks, equipped items and weight. Star up to 24 item types per character to track totals by art and hue. The first three appear on Map and Status. Open bags in the game to load missing contents. Incomplete counts are marked.
+
+Actions adds twelve nameable function keys and a browser for the keyboard bindings in your controller layers. Each tap sends one key or chord. Assign macros inside TazUO. The main game still handles item movement and equipment changes.
+
+The signed Thor APK updates Thor 0.2.23 or 0.2.24 in place. See [setup and controls](UO-Memento-Mobile-0.2.25-Instructions.txt).
+
 # UO Memento Mobile 0.2.24 — Complete session backup fix
 
 After a session closes, a PRoot mount directory can remain inaccessible to the app. Session export now repairs those specific directories before reading them. Unrelated unreadable data still stops the export. The error identifies the affected path.

@@ -36,6 +36,11 @@ final class CompanionDisplays implements DisplayManager.DisplayListener {
         });
     }
 
+    boolean canTap() {
+        return resumed && !hidden && !blocked && panel!=null && panel.canTap() &&
+                runtime.companionEnabled && !host.isFinishing() && !host.isDestroyed();
+    }
+
     void resume() {
         resumed = true;
         refresh();

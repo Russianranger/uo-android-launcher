@@ -109,14 +109,26 @@ const settingsFixture=JSON.parse(require('child_process').execFileSync('python3'
  if(await page.locator('#sdl-graphics-fixes').isChecked())throw Error('FEX must start with original graphics libraries');
  if(await page.locator('#companion-enabled').isChecked()||await page.locator('#companion-fields').isVisible()||await page.locator('#companion-page').isEnabled())throw Error('The Thor companion must require explicit opt-in');
  if(!await page.evaluate(()=>{const v=options();return v.companion_enabled===false&&v.companion_vitals===true&&v.companion_hz===5&&v.companion_page==='map';}))throw Error('Incorrect companion defaults');
+ if(await page.locator('#companion-labels input:disabled').count()!==12||await page.evaluate(()=>options().companion_labels.some(Boolean)))throw Error('Shortcut labels should be blank and disabled before opt-in');
  await page.locator('#companion-enabled').check();
  if(!await page.locator('#companion-fields').isVisible()||!await page.locator('#companion-vitals').isEnabled())throw Error('Enabling the companion did not reveal its controls');
+ if(await page.locator('#companion-shortcuts').evaluate(el=>el.open))throw Error('Shortcut labels should start collapsed');
+ for(const [value,label] of [['inventory','Pack'],['actions','Actions']]){
+  await page.locator('#companion-page').selectOption({label});
+  if(!await page.evaluate(value=>options().companion_page===value&&JSON.parse(localStorage.getItem('launch')).companion_page===value,value))throw Error(label+' was not saved as a starting page');
+ }
+ await page.locator('#companion-shortcuts > summary').click();
+ await page.locator('#companion-f1').fill('  Heal  ');
+ await page.locator('#companion-f12').fill('A'.repeat(35));
+ if(!await page.evaluate(()=>{const labels=options().companion_labels;return labels.length===12&&labels[0]==='Heal'&&labels[11]==='A'.repeat(22)&&labels.slice(1,11).every(v=>v==='');}))throw Error('Incorrect F1–F12 order or text limits');
+ await page.locator('#companion-options').screenshot({path:'ui-reports/companion-shortcuts-landscape.png'});
  await page.evaluate(async()=>{window.companionReport={requested:true,active:true};await refresh();});
  await page.waitForFunction(()=>document.getElementById('companion-status').textContent.includes('enabled the companion'));
  await page.evaluate(async()=>{window.companionReport={requested:true,active:false};await refresh();});
  await page.waitForFunction(()=>document.getElementById('companion-status').textContent.includes('unavailable'));
  await page.locator('#companion-enabled').uncheck();
  if(await page.locator('#companion-fields').isVisible()||await page.locator('#companion-hz').isEnabled())throw Error('Disabling the companion must hide and disable its settings');
+ if(await page.locator('#companion-labels input:disabled').count()!==12||await page.evaluate(()=>options().companion_labels[0]!=='Heal'))throw Error('Disabling the companion changed or exposed shortcut labels');
  await page.evaluate(async()=>{window.graphicsReport={active_version:'3.4.16',action:'updated_known_tazuo_5.2_pair'};await refresh();});
  await page.waitForFunction(()=>document.getElementById('sdl-graphics-status').textContent.includes('3.4.16 active'));
  await page.evaluate(async()=>{window.graphicsReport={active_version:'3.2.27 (TazUO 5.2)',action:'restored_original',original_for_diagnostics:true};await refresh();});
@@ -131,6 +143,7 @@ const settingsFixture=JSON.parse(require('child_process').execFileSync('python3'
  if(await page.locator('#fps').inputValue()!=='30')throw Error('Old transport-only 60 target must migrate to cooler default');
  if(await page.locator('#audio').isChecked()||await page.locator('#presentation').inputValue()!=='native_surface'||!await page.locator('#gump-space').isChecked())throw Error('Upgrade must preserve unrelated options');
  if(await page.locator('#companion-enabled').isChecked())throw Error('An older launch preference opted into the second screen');
+ if(await page.evaluate(()=>options().companion_labels.some(Boolean)))throw Error('An older launch preference retained shortcut labels');
  await page.locator('#resolution').selectOption('800x600');
  if(await page.locator('#gump-space').isChecked())throw Error('Other resolutions must opt out of fixed layout');
  await page.locator('#gump-space').check();
@@ -143,6 +156,10 @@ const settingsFixture=JSON.parse(require('child_process').execFileSync('python3'
  if(!await page.evaluate(()=>window.calls.some(c=>c.op==='client_start'&&c.args.runtime_backend==='fex-arm64ec-1'&&c.args.cold_trace===false&&c.args.managed_diagnostics===false&&c.args.render_trace===false&&c.args.sdl_graphics_fixes===false&&c.args.audio_driver==='wasapi'&&c.args.proot_acceleration===true&&c.args.music_cache===true&&c.args.frame_budget===true&&c.args.map_metadata_cache===true&&c.args.smooth_audio===true&&c.args.dirty_regions===true)))throw Error('Default options missing from native launch');
  if(!await page.evaluate(()=>window.calls.some(c=>c.op==='client_start'&&c.args.companion_enabled===false)))throw Error('Unexpected default second-screen request');
  await page.locator('#companion-enabled').check();
+ await page.locator('#companion-shortcuts > summary').click();
+ await page.locator('#companion-f1').fill('Bandages');
+ await page.locator('#companion-f12').fill('Open map');
+ await page.locator('#companion-shortcuts > summary').click();
  await page.locator('#companion-page').selectOption('skills');
  await page.locator('#companion-hz').selectOption('2');
  await page.locator('#companion-vitals').uncheck();
@@ -173,6 +190,7 @@ const settingsFixture=JSON.parse(require('child_process').execFileSync('python3'
  await page.locator('[data-action="client_start"]').click();await page.waitForTimeout(50);
  if(!await page.evaluate(()=>window.calls.some(c=>c.op==='client_start'&&c.args.runtime_backend==='fex-arm64ec-1'&&c.args.cold_trace===true&&c.args.managed_diagnostics===true&&c.args.render_trace===true&&c.args.sdl_graphics_fixes===false&&c.args.audio_driver==='directsound'&&c.args.proot_acceleration===false&&c.args.music_cache===false&&c.args.frame_budget===false&&c.args.map_metadata_cache===false&&c.args.smooth_audio===false&&c.args.dirty_regions===false)))throw Error('Selected options missing from native launch');
  if(!await page.evaluate(()=>window.calls.some(c=>c.op==='client_start'&&c.args.companion_enabled===true&&c.args.companion_page==='skills'&&c.args.companion_vitals===false&&c.args.companion_hz===2)))throw Error('Selected companion options missing from native launch');
+ if(!await page.evaluate(()=>window.calls.some(c=>c.op==='client_start'&&c.args.companion_labels?.[0]==='Bandages'&&c.args.companion_labels?.[11]==='Open map')))throw Error('Shortcut labels missing after reload and client launch');
  if(!await page.evaluate(()=>JSON.parse(localStorage.getItem('launch')).gump_space))throw Error('Launch option missing');
  await page.screenshot({path:'ui-reports/client-landscape.png',fullPage:true});
  await page.setViewportSize({width:412,height:915});await page.screenshot({path:'ui-reports/client-phone.png',fullPage:true});
@@ -193,6 +211,7 @@ const settingsFixture=JSON.parse(require('child_process').execFileSync('python3'
  if(await page.evaluate(()=>window.calls.some(c=>c.op==='server_start'||c.op==='client_start')))throw Error('UI dispatched competing native startup');
  if(!await page.evaluate(()=>window.calls.some(c=>c.op==='session_play'&&c.args.runtime_backend==='fex-arm64ec-1'&&c.args.display_fps===60&&c.args.smooth_audio===false&&c.args.dirty_regions===false)))throw Error('Play did not preserve selected launch options');
  if(!await page.evaluate(()=>window.calls.some(c=>c.op==='session_play'&&c.args.companion_enabled===true&&c.args.companion_hz===2&&c.args.frame_budget===false)))throw Error('Play changed the companion or world loading preferences');
+ if(!await page.evaluate(()=>window.calls.some(c=>c.op==='session_play'&&c.args.companion_labels?.[11]==='Open map')))throw Error('Play lost the F12 label');
  await page.evaluate(()=>{window.holdSession=false;window.nativeReport={session_busy:false};window.nativeReply(window.heldSession,{ok:true,result:{message:'Your world is ready.'}});});
  await page.waitForFunction(()=>!document.querySelector('[data-action="session_play"]').disabled);
  // Failed prerequisites reveal the right setup section and never try to open a display.
@@ -256,6 +275,7 @@ const settingsFixture=JSON.parse(require('child_process').execFileSync('python3'
  await page.waitForFunction(()=>document.getElementById('notice').textContent.includes('app copy was kept'));
  if(!await page.evaluate(()=>{const backup=window.calls.find(call=>call.op==='session_backup'),exported=window.calls.find(call=>call.op==='export');return backup?.args.ui.launch.display_fps===60&&backup.args.ui.source.source==='custom'&&backup.args.ui.source.ref==='custom-branch'&&exported?.args.path==='exports/memento-session-1.zip';}))throw Error('Complete session backup missed source/launch preferences or export');
  if(!await page.evaluate(()=>window.calls.some(c=>c.op==='session_backup'&&c.args.ui.launch.companion_enabled===true&&c.args.ui.launch.companion_page==='skills'&&c.args.ui.launch.companion_vitals===false&&c.args.ui.launch.companion_hz===2)))throw Error('Complete backups must include the companion preferences');
+ if(!await page.evaluate(()=>window.calls.some(c=>c.op==='session_backup'&&c.args.ui.launch.companion_labels?.[0]==='Bandages')))throw Error('Complete backup omitted the F1 label');
  if(await page.locator('#session-backup-list .backup-card').count()!==1)throw Error('Cancelled export lost the complete session backup link');
  await page.evaluate(()=>window.exportFailure='');
  await page.locator('#session-backup-list').getByRole('button',{name:'Export',exact:true}).click();
@@ -289,6 +309,7 @@ const settingsFixture=JSON.parse(require('child_process').execFileSync('python3'
  if(await page.locator('#source-kind').inputValue()!=='fork'||await page.locator('#source-ref').inputValue()!=='restored-tag'||await page.locator('#custom-source').isVisible())throw Error('Complete session restore lost source preferences');
  if(await page.locator('#renderer').inputValue()!=='virgl'||await page.locator('#resolution').inputValue()!=='1024x768'||await page.locator('#fps').inputValue()!=='30'||!await page.locator('#audio').isChecked())throw Error('Complete session restore lost launch preferences');
  if(await page.locator('#companion-enabled').isChecked()||await page.locator('#companion-page').inputValue()!=='map'||!await page.locator('#companion-vitals').isChecked()||await page.locator('#companion-hz').inputValue()!=='5')throw Error('An older backup retained second-screen settings from the previous session');
+ if(await page.evaluate(()=>options().companion_labels.some(Boolean)))throw Error('An older backup retained labels from the previous session');
  if(await page.evaluate(()=>window.calls.filter(call=>call.op==='settings_read').length)<=settingsReadsBeforeSessionRestore)throw Error('Complete session restore kept stale server settings');
  if(!await page.evaluate(()=>localStorage.getItem('session-ui-revision')==='restored-ui-1'&&JSON.parse(localStorage.getItem('realm-source')).ref==='restored-tag'&&JSON.parse(localStorage.getItem('launch')).renderer==='virgl'))throw Error('Restored UI preferences did not persist');
  await page.waitForFunction(()=>document.querySelectorAll('#session-backup-list .backup-card').length===2);
@@ -313,11 +334,15 @@ const settingsFixture=JSON.parse(require('child_process').execFileSync('python3'
  await page.locator('[data-tab="realm"]').click();
  await page.locator('#realm-setup').evaluate(node=>node.open=true);await page.locator('#source-ref').fill('after-recovery');
  await page.locator('[data-tab="client"]').click();await page.locator('#client-options > summary').click();await page.locator('#renderer').selectOption('virgl');
+ await page.evaluate(()=>applySessionUi({launch:{companion_enabled:true,companion_page:'actions',companion_labels:['<b>Heal</b>',{},'a\n\u202eb','x'.repeat(80),null,...Array(10).fill('extra')]}}));
+ if(!await page.evaluate(()=>{const v=options(),a=v.companion_labels;return v.companion_page==='actions'&&a.length===12&&a[0]==='<b>Heal</b>'&&a[1]===''&&a[2]==='ab'&&a[3]==='x'.repeat(22)&&a[4]===''&&!document.querySelector('#companion-labels b');}))throw Error('Recovered action labels were not plain, bounded text');
+ await page.locator('#companion-shortcuts > summary').click();
+ await page.locator('#companion-options').screenshot({path:'ui-reports/companion-shortcuts-phone.png'});
  if(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1))throw Error('Expanded companion options overflow a 360px screen');
- await page.locator('#companion-page').selectOption('status');
+ await page.locator('#companion-page').selectOption('inventory');
  await page.reload();
  if(await page.locator('#source-ref').inputValue()!=='after-recovery'||await page.locator('#renderer').inputValue()!=='virgl')throw Error('Native restore preference revision overwrote later user edits');
- if(await page.locator('#companion-page').inputValue()!=='status')throw Error('Recovered session overwrote a later second-screen edit');
+ if(await page.locator('#companion-page').inputValue()!=='inventory'||await page.locator('#companion-f1').inputValue()!=='<b>Heal</b>')throw Error('Recovered session overwrote later Pack or shortcut label edits');
  await page.locator('[data-tab="realm"]').click();
  // Cancel Play uses the dedicated shutdown action while ordinary mutations stay locked.
  await page.evaluate(()=>{window.holdSession=true;window.nativeReport={alive:true,session_busy:false};window.realmReport={running:false,ready:false,jobs:[]};window.mockJobs=[];});

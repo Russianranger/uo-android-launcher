@@ -85,6 +85,19 @@ final class RfbConnection {
     void request(boolean incremental)throws IOException {
         synchronized(out){out.writeByte(3);out.writeByte(incremental?1:0);out.writeShort(0);out.writeShort(0);out.writeShort(width);out.writeShort(height);out.flush();}
     }
+    // Queue a single write for the whole gesture, including the matching releases.
+    // This cannot interleave with a physical key event or leave work for a later frame.
+    void shortcut(int modifier,int key)throws IOException {
+        java.nio.ByteBuffer batch=java.nio.ByteBuffer.allocate(modifier==0 ? 16 : 32);
+        if(modifier!=0)shortcutEvent(batch,modifier,true);
+        shortcutEvent(batch,key,true);
+        shortcutEvent(batch,key,false);
+        if(modifier!=0)shortcutEvent(batch,modifier,false);
+        synchronized(out){out.write(batch.array());out.flush();}
+    }
+    private static void shortcutEvent(java.nio.ByteBuffer batch,int key,boolean down) {
+        batch.put((byte)4).put((byte)(down?1:0)).putShort((short)0).putInt(key);
+    }
     void key(int keysym,boolean down)throws IOException {
         synchronized(out){out.writeByte(4);out.writeByte(down?1:0);out.writeShort(0);out.writeInt(keysym);out.flush();}
     }

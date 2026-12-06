@@ -8,6 +8,7 @@ import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.os.Bundle;
+import android.os.SystemClock;
 import android.text.TextUtils;
 import android.util.DisplayMetrics;
 import android.util.TypedValue;
@@ -36,13 +37,13 @@ import java.util.Objects;
 import static android.view.ViewGroup.LayoutParams.MATCH_PARENT;
 import static android.view.ViewGroup.LayoutParams.WRAP_CONTENT;
 
-/** Touch-only, read-only dashboard. Neither focus nor pointer input is redirected from the game. */
+/** Non-focusable lower screen. Only explicit Actions taps send client input. */
 final class CompanionPresentation extends Presentation {
     private static final int INK = 0xff10191c, SHADE = 0xff192629, LINE = 0xff354344;
     private static final int GOLD = 0xffdbb974, IVORY = 0xfff1ead7, MUTED = 0xffb2c4bf;
     private static final int RED = 0xffef8077, BLUE = 0xff7dbbfa, GREEN = 0xff8fd3a2;
-    private static final String[] PAGES = {"map", "status", "skills", "journal"};
-    private static final String[] LABELS = {"Map", "Status", "Skills", "Journal"};
+    private static final String[] PAGES = {"map", "status", "skills", "journal", "inventory", "actions"};
+    private static final String[] LABELS = {"Map", "Status", "Skills", "Journal", "Pack", "Actions"};
     private static final String DASH = "—";
     private final File clientRoot;
     private final boolean persistentVitals;
@@ -57,12 +58,20 @@ final class CompanionPresentation extends Presentation {
     private TextView waiting, player, gold, weight, effects;
     private Entries skills, journal;
     private CompanionMapView map;
+    private final CompanionActionsView.Host actionHost;
+    private CompanionInventoryView inventory;
+    private CompanionActionsView actions;
+    private TextView tracked;
+    private long shownRevision = Long.MIN_VALUE, receivedAt;
+    private boolean closed;
     private JSONObject latest;
     private int selected;
 
     CompanionPresentation(Activity host, Display display, File clientRoot, String page, boolean persistentVitals) {
         super(host, display, android.R.style.Theme_Material_NoActionBar_Fullscreen);
         this.clientRoot = clientRoot;
+        this.actionHost = host instanceof CompanionActionsView.Host ? (CompanionActionsView.Host)host : null;
+        CompanionInventoryView.preload(getContext());
         this.persistentVitals = persistentVitals;
         for (int i = 0; i < PAGES.length; i++) if (PAGES[i].equals(page)) selected = i;
         // The Thor can run its panels at different logical densities. Size against the
@@ -88,6 +97,15 @@ final class CompanionPresentation extends Presentation {
         vitals[1] = new Vital("Mana", "mana", BLUE);
         vitals[2] = new Vital("Stamina", "stamina", GREEN);
         root.addView(strip, MATCH_PARENT, WRAP_CONTENT);
+        tracked = text(13, GOLD, true);
+        tracked.setPadding(u(7), 0, u(7), 0);
+        tracked.setSingleLine();
+        tracked.setEllipsize(TextUtils.TruncateAt.END);
+        tracked.setGravity(Gravity.CENTER);
+        tracked.setBackgroundColor(SHADE);
+        tracked.setVisibility(View.GONE);
+        tracked.setAutoSizeTextTypeUniformWithConfiguration(u(10), u(13), 1, TypedValue.COMPLEX_UNIT_PX);
+        root.addView(tracked, MATCH_PARENT, u(24));
         body = new FrameLayout(getContext());
         waiting = text(16, MUTED, false);
         waiting.setGravity(Gravity.CENTER);
@@ -98,7 +116,10 @@ final class CompanionPresentation extends Presentation {
         LinearLayout navigation = row();
         for (int i = 0; i < tabs.length; i++) {
             final int index = i;
-            TextView tab = text(16, GOLD, true);
+            TextView tab = text(13, GOLD, true);
+            tab.setPadding(u(2), 0, u(2), 0);
+            tab.setSingleLine();
+            tab.setAutoSizeTextTypeUniformWithConfiguration(u(10), u(13), 1, TypedValue.COMPLEX_UNIT_PX);
             tab.setGravity(Gravity.CENTER);
             tab.setTypeface(Typeface.SERIF, Typeface.BOLD);
             tab.setText(LABELS[i]);
@@ -119,13 +140,27 @@ final class CompanionPresentation extends Presentation {
 
     String page() { return PAGES[selected]; }
 
+    boolean canTap() {
+        return !closed && isShowing() && getDisplay().isValid() && getDisplay().getState() == Display.STATE_ON &&
+                "actions".equals(page()) && latest != null && latest.optLong("playerId") > 0 &&
+                SystemClock.elapsedRealtime() - receivedAt < 4000;
+    }
+
     void close() {
+        closed = true;
+        if (actions != null) actions.close();
+        if (inventory != null) inventory.close();
         if (map != null) map.close();
         map = null;
         latest = null;
     }
 
     private void select(int index) {
+        if (closed) return;
+        if (selected != index) {
+            shownRevision = Long.MIN_VALUE;
+            if (actions != null && "actions".equals(page())) actions.clear();
+        }
         selected = index;
         for (int i = 0; i < tabs.length; i++) {
             boolean active = i == selected;
@@ -139,6 +174,7 @@ final class CompanionPresentation extends Presentation {
     }
 
     void update(JSONObject snapshot, String message) {
+        if (closed) return;
         if (snapshot == null || !snapshot.optBoolean("inGame")) {
             if (latest != null) clearPlayer();
             strip.setVisibility(View.GONE);
@@ -146,7 +182,9 @@ final class CompanionPresentation extends Presentation {
             waiting.setVisibility(View.VISIBLE);
             return;
         }
-        if (latest != null && !Objects.equals(latest.opt("playerId"), snapshot.opt("playerId"))) clearPlayer();
+        if (latest != null && (!Objects.equals(latest.opt("playerId"), snapshot.opt("playerId")) ||
+                !Objects.equals(latest.opt("name"), snapshot.opt("name")))) clearPlayer();
+        receivedAt = SystemClock.elapsedRealtime();
         latest = snapshot;
         waiting.setVisibility(View.GONE);
         render();
@@ -154,13 +192,33 @@ final class CompanionPresentation extends Presentation {
 
     private void clearPlayer() {
         latest = null;
+        shownRevision = Long.MIN_VALUE;
+        tracked.setVisibility(View.GONE);
+        tracked.setText("");
+        if (inventory != null) inventory.clear();
+        if (actions != null) actions.clear();
         if (map != null) map.clear();
         if (skills != null) skills.replace(null);
         if (journal != null) journal.replace(null);
         for (View page : pages) if (page != null) page.setVisibility(View.GONE);
     }
 
+    private void updateTracked() {
+        if (selected > 1) {
+            tracked.setVisibility(View.GONE);
+            return;
+        }
+        JSONObject pack = latest.optJSONObject("inventory");
+        long revision = pack == null ? -1 : pack.optLong("revision", -2);
+        if (revision != -2 && revision == shownRevision) return;
+        shownRevision = revision;
+        String value = CompanionInventoryView.trackedSummary(getContext(), latest);
+        set(tracked, value);
+        tracked.setVisibility(value.isEmpty() ? View.GONE : View.VISIBLE);
+    }
+
     private void render() {
+        updateTracked();
         boolean showVitals = persistentVitals || selected == 1;
         strip.setVisibility(showVitals ? View.VISIBLE : View.GONE);
         if (showVitals) for (Vital vital : vitals) vital.update(latest);
@@ -170,6 +228,8 @@ final class CompanionPresentation extends Presentation {
                 case 1: pages[1] = statusPage(); break;
                 case 2: pages[2] = entriesPage(skills = new Entries(false)); break;
                 case 3: pages[3] = entriesPage(journal = new Entries(true)); break;
+                case 4: pages[4] = inventory = new CompanionInventoryView(getContext(), clientRoot); break;
+                case 5: pages[5] = actions = new CompanionActionsView(getContext(), actionHost); break;
             }
             body.addView(pages[selected], MATCH_PARENT, MATCH_PARENT);
         }
@@ -179,6 +239,8 @@ final class CompanionPresentation extends Presentation {
             case 1: updateStatus(); break;
             case 2: skills.replace(latest.optJSONArray("skills")); break;
             case 3: journal.replace(latest.optJSONArray("journal")); break;
+            case 4: inventory.update(latest); break;
+            case 5: actions.update(latest); break;
         }
     }
 

@@ -34,3 +34,9 @@ dialog::backdrop{background:#08060dcc}dialog p{overflow-wrap:anywhere;font-size:
 #companion-options #companion-status{margin-top:8px}
 #companion-options .settings{grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr))}
 #companion-options .settings label{min-width:0}
+#companion-fields p + p{margin-top:7px}
+#companion-shortcuts{margin-top:12px;padding-top:0}
+#companion-shortcuts summary{min-height:46px;align-content:center;color:var(--gold);font-size:14px}
+#companion-labels{display:grid;gap:9px 16px;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));margin-top:12px}
+#companion-labels label{display:grid;grid-template-columns:34px minmax(0,1fr);align-items:center;color:var(--gold);font-size:14px;margin:0}
+#companion-labels input{min-width:0;margin:0;font-size:14px}

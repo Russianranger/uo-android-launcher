@@ -62,6 +62,7 @@ public class CompanionUiTest {
         return null;
     }
     private static void layout(View v, String name) throws Exception {
+        Shadows.shadowOf(Looper.getMainLooper()).idle();
         int exact = View.MeasureSpec.EXACTLY;
         v.measure(View.MeasureSpec.makeMeasureSpec(1240, exact), View.MeasureSpec.makeMeasureSpec(1080, exact));
         v.layout(0,0,1240,1080);
@@ -222,5 +223,88 @@ public class CompanionUiTest {
         assertEquals(0, CompanionReader.alive);
         assertFalse(toggle.isEnabled());
         displays.pause();
+    }
+
+    public static final class GameHost extends Activity implements CompanionActionsView.Host {
+        String lastKey;
+        CompanionPresentation companion;
+        public java.util.List<ControllerInput.Layer> layers() { return ControllerInput.defaultLayers(); }
+        public int activeLayer() { return 0; }
+        public String functionLabel(int n) { return n == 1 ? "Open spellbook" : ""; }
+        public boolean tap(String key) {
+            if (!companion.canTap()) return false;
+            lastKey = key;
+            return true;
+        }
+    }
+
+    @Test public void trackedTotalsAndActionsFollowTheLiveCharacter() throws Exception {
+        ActivityController<GameHost> game = Robolectric.buildActivity(GameHost.class).setup();
+        GameHost host = game.get();
+        CompanionPresentation p = host.companion = new CompanionPresentation(host, panel(), new File("."), "inventory", true);
+        p.show();
+        try {
+            View view = p.getWindow().getDecorView();
+            JSONObject row = new JSONObject("{id:902,parent:901,name:'Bandages',amount:42,graphic:3617}");
+            JSONObject pack = new JSONObject("{packId:901,loaded:true,revision:1}").put("items",new JSONArray().put(row));
+            JSONObject snapshot = new JSONObject("{inGame:true,playerId:123,name:'Ada',hits:61,hitsMax:100," +
+                    "mana:51,manaMax:60,stamina:88,staminaMax:100,weight:152,weightMax:280}").put("inventory",pack);
+            p.update(snapshot, null);
+            layout(view, "pack");
+            assertNotNull(find(view,"Bandages"));
+            assertFalse(p.canTap());
+            java.util.ArrayList<View> buttons = new java.util.ArrayList<>();
+            view.findViewsWithText(buttons, "Track Bandages", View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION);
+            assertEquals(1, buttons.size());
+            assertTrue(buttons.get(0).performClick());
+            assertTrue(find(view,"Map").performClick());
+            layout(view, "tracked-map");
+            assertNotNull(find(view,"Bandages 42"));
+            assertTrue(find(view,"Status").performClick());
+            row.put("amount", 35);
+            pack.put("revision", 2);
+            p.update(snapshot, null);
+            layout(view, "tracked-status");
+            assertNotNull(find(view, "Bandages 35"));
+            assertTrue(find(view,"Actions").performClick());
+            layout(view, "actions");
+            assertNotNull(find(view, "Open spellbook"));
+            assertNull(find(view, "Bandages 35"));
+            assertTrue(p.canTap());
+            View key = (View)find(view, "F1").getParent();
+            assertTrue(key.performClick());
+            assertEquals("F1", host.lastKey);
+            host.lastKey = null;
+            assertTrue(find(view, "Map").performClick());
+            assertFalse(p.canTap());
+            key.performClick();
+            assertNull(host.lastKey);
+            p.update(new JSONObject(snapshot.toString()).put("playerId", 127), null);
+            assertNull(find(view, "Bandages 35"));
+            assertTrue(find(view, "Actions").performClick());
+            assertTrue(p.canTap());
+            p.update(null, "No recent update");
+            assertFalse(p.canTap());
+            assertNull(find(view, "F1"));
+        } finally {
+            p.close();
+            p.dismiss();
+            game.pause().stop().destroy();
+        }
+    }
+
+    @Test public void restoredCaptionsAreOptionalBoundedText() {
+        assertEquals(0, CompanionLabels.read(null).length);
+        JSONArray raw = new JSONArray().put(" \u202eOpen\nbook\r ").put(42).put(JSONObject.NULL)
+                .put("a".repeat(21) + "📚").put("b".repeat(20) + "📚 more");
+        for (int i = 5; i < 15; i++) raw.put("Key " + i);
+        String[] labels = CompanionLabels.read(raw);
+        assertEquals(12, labels.length);
+        assertEquals("Openbook", labels[0]);
+        assertEquals("", labels[1]);
+        assertEquals("", labels[2]);
+        assertEquals("a".repeat(21), labels[3]);
+        assertEquals("b".repeat(20) + "📚", labels[4]);
+        assertEquals("Key 11", labels[11]);
     }
 }

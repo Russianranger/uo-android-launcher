@@ -158,24 +158,44 @@ internal sealed class Companion
 
     void Publish(CompanionReader.Player p, long seq, long now)
     {
-        object payload;
+        byte[] bytes;
         if (p == null)
         {
             lastPng = null;
-            payload = new { v = 1, session, seq, inGame = false };
+            bytes = JsonSerializer.SerializeToUtf8Bytes(new { v = 1, session, seq, inGame = false });
         }
         else
         {
-            payload = new
+            string mapPath = CompletedMap(p.Png, now);
+            byte[] Encode(CompanionReader.Inventory inventory) => JsonSerializer.SerializeToUtf8Bytes(new
             {
                 v = 1, session, seq, inGame = true, playerId = p.Id, name = p.Name,
                 hits = p.Hits, hitsMax = p.HitsMax, stamina = p.Stamina, staminaMax = p.StaminaMax,
                 mana = p.Mana, manaMax = p.ManaMax, weight = p.Weight, weightMax = p.WeightMax,
-                gold = p.Gold, x = p.X, y = p.Y, map = p.Map, mapPath = CompletedMap(p.Png, now),
-                skills = p.Skills, buffs = p.Buffs, journal = p.Journal
-            };
+                gold = p.Gold, x = p.X, y = p.Y, map = p.Map, mapPath,
+                skills = p.Skills, buffs = p.Buffs, journal = p.Journal, inventory
+            });
+            bytes = Encode(p.Inventory);
+            // Highly escaped journal, skill and item text can exceed the reader's
+            // limit even though each collection is bounded. Trim only the tail
+            // (parents always precede their children), never interrupt vitals.
+            if (bytes.Length > 128 * 1024 && p.Inventory is { } full)
+            {
+                byte[] baseFrame = Encode(null);
+                // The envelope needs <128 bytes, an item <160 fixed bytes
+                // plus at most six JSON bytes per UTF-16 code unit of its label.
+                int room = 128 * 1024 - baseFrame.Length - 128, keep = 0;
+                foreach (var row in full.items)
+                {
+                    room -= 160 + 6 * row.name.Length;
+                    if (room < 0) break;
+                    keep++;
+                }
+                bytes = Encode(full with { items = full.items[..keep], partial = true,
+                    revision = full.revision + keep + 1 });
+                if (bytes.Length > 128 * 1024) bytes = baseFrame;
+            }
         }
-        byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(payload);
         if (bytes.Length > 128 * 1024) throw new InvalidDataException();
         string temp = file + "." + session + ".tmp";
         try
