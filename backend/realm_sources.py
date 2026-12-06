@@ -4,8 +4,10 @@ import json
 from pathlib import Path
 import re
 import shutil
+import tempfile
 from urllib.parse import urlsplit
 
+import server_settings
 from uo_content import REPOSITORY, confined
 
 
@@ -152,14 +154,36 @@ def sha256_file(path):
     return digest.hexdigest()
 
 
+def installed_defaults(world, prepared):
+    """Use only the source that built this deployment, even with a pending ZIP."""
+    marker = Path(world)/'memento-build.json'
+    if marker.is_symlink() or not marker.is_file(): return None
+    build = json.loads(marker.read_text())
+    if not isinstance(build, dict) or build.get('format') != 1: return None
+    keys = ('source', 'archive_sha256') if build.get('source') == 'zip' else ('source', 'repository', 'revision')
+    prepared = Path(prepared)
+    for root in (prepared, prepared.with_name(prepared.name+'.previous')):
+        if root.is_symlink() or not root.is_dir(): continue
+        try:
+            info = source_info(root)
+            if not info or any(info.get(k) != build.get(k) for k in keys): continue
+            path = confined(root, 'World/'+server_settings.SETTINGS)
+            if path.is_file() and path.resolve() == path:
+                return path.read_bytes().decode('utf-8')
+        except (OSError, ValueError, TypeError):
+            # A broken or unrelated source must not supply settings to a live realm.
+            continue
+    return None
+
+
 def add_missing_settings(retained, defaults):
     """Keep user values/code and add new literal settings required by an update."""
-    import server_settings
     existing = server_settings.masked(retained, strings=True)
+    identifiers = set(re.findall(r'\b[A-Za-z_]\w*\b', existing))
     additions = []
     for match in server_settings.FIELDS.finditer(server_settings.masked(defaults)):
         name, kind = match['name'], re.sub(r'\s', '', match['type'])
-        if re.search(r'\b'+re.escape(name)+r'\b', existing): continue
+        if name in identifiers: continue
         try: server_settings.literal(kind, match['value'])
         except (ValueError, TypeError): continue
         additions.append((name, defaults[match.start():match.end()].strip()))
@@ -178,8 +202,9 @@ def add_missing_settings(retained, defaults):
                 break
     if opening == -1 or closing is None:
         raise ValueError('Unable to add new source settings safely; review your custom MySettings class')
-    text = '\n\t// New source defaults; existing settings and custom code were retained.\n'
-    text += '\n'.join('\t'+declaration for _, declaration in additions)+'\n'
+    nl = '\r\n' if '\r\n' in retained else '\n'
+    text = nl+'\t// New source defaults. Existing settings and custom code were retained.'+nl
+    text += nl.join('\t'+declaration for _, declaration in additions)+nl
     return retained[:closing]+text+retained[closing:], [name for name, _ in additions]
 
 
@@ -191,11 +216,27 @@ def compile_server(world, command):
     executable.unlink(missing_ok=True)
     command(['mcs', '-out:'+str(executable)] + CORE_FLAGS, cwd=world/'Source/Tools')
     if not executable.is_file(): raise ValueError('Mono did not produce WorldLinux.exe')
+    count = check_scripts(world, command)
+    # Force the normal runtime compiler to build a fresh cache against this core.
+    for path in (world/'Data').glob('Data*.bin'): path.unlink()
+    for name in ('Data.hash', 'Data.ref'): (world/'Data'/name).unlink(missing_ok=True)
+    return count
+
+
+def check_scripts(world, command, settings=None):
+    """Compile the full script set against this core without touching the live scripts or cache."""
+    world = Path(world)
+    executable = world/'WorldLinux.exe'
     references = [line.strip() for line in (world/'Data/System/CFG/Assemblies.cfg').read_text().splitlines()
                   if line.strip() and not line.lstrip().startswith('#')]
     files = sorted((world/'Source/Scripts').rglob('*.cs')) + sorted((world/'Info/Scripts').rglob('*.cs'))
-    response, checked = world/'memento-scripts-check.rsp', world/'memento-scripts-check.dll'
-    try:
+    with tempfile.TemporaryDirectory(prefix='memento-script-check-', dir=world) as tmp:
+        scratch = Path(tmp)
+        response, checked = scratch/'scripts.rsp', scratch/'scripts.dll'
+        if settings is not None:
+            candidate = scratch/'Settings.cs'
+            candidate.write_bytes(settings.encode('utf-8'))
+            files[files.index(world/server_settings.SETTINGS)] = candidate
         paths = [str(path.relative_to(world)) for path in files]
         if any('"' in path or any(ord(c) < 32 for c in path) for path in paths):
             raise ValueError('Unsupported characters in a server script path')
@@ -203,10 +244,5 @@ def compile_server(world, command):
         # Match the defines supplied by ScriptCompiler.GetDefines under Mono.
         command(['mcs', '-t:library', '-d:MONO', '-d:Framework_2_0', '-d:x64',
                  '-out:'+str(checked), '-r:'+str(executable)] + ['-r:'+r for r in references] + ['@'+str(response)], cwd=world)
-    finally:
-        response.unlink(missing_ok=True)
-        checked.unlink(missing_ok=True)
-    # Force the normal runtime compiler to build a fresh cache against this core.
-    for path in (world/'Data').glob('Data*.bin'): path.unlink()
-    for name in ('Data.hash', 'Data.ref'): (world/'Data'/name).unlink(missing_ok=True)
+        if not checked.is_file(): raise ValueError('Mono did not produce the checked scripts')
     return len(files)

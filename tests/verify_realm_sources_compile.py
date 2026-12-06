@@ -21,7 +21,7 @@ import server_settings
 
 
 FORK_REVISION = '916d1ec666376ef44366c986befa3200deb93eb0'
-UPSTREAM_REVISION = '3d3cb7b12617d98d63d117ea5d04a76385fa160a'
+UPSTREAM_REVISION = '436a15765548a48223cf9137094787c923629c71'
 
 
 def check(condition, message):
@@ -115,6 +115,7 @@ def qualify(fork, upstream):
             custom.write_text('namespace Server.Misc { public static class RetainedAndroidCustom { '
                               'public const string Marker = "Retained custom script"; } }\n')
             custom_bytes = custom.read_bytes()
+            old_settings = (engine.world/server_settings.SETTINGS).read_bytes()
             sentinel = engine.world/'Saves/Android-qualification.txt'
             sentinel.write_text('Retained player world\n')
             saves = tree_digest(engine.world/'Saves')
@@ -143,6 +144,26 @@ def qualify(fork, upstream):
             check(len(list((engine.work/'exports').glob('*.zip')))==1, 'Update must back up the previous world')
             print('Verified fork-to-upstream upgrade retained settings, custom scripts, save records and Data.')
 
+            # Restore the old save archive onto the newer scripts. These same
+            # files produced CS0117 on World.cs lines 530 and 580 on the Thor.
+            engine.expected_live = engine.capture_live()
+            backup = next((engine.work/'exports').glob('*.zip'))
+            result = engine.restore_world({'backup': backup.name})
+            check('S_AllowTravelToSpecialPlaces' in result['message'], 'Restore did not add the new field')
+            repaired = (engine.world/server_settings.SETTINGS).read_bytes()
+            check(repaired.count(b'S_AllowTravelToSpecialPlaces = false;') == 1, 'Wrong field after restore')
+            check(custom.read_bytes()==custom_bytes, 'Restore lost custom scripts')
+            engine.assert_live_unchanged()
+            # Simulate a save imported by 0.2.25, where the old settings were
+            # already live. The next launch must not need a second import.
+            (engine.world/server_settings.SETTINGS).write_bytes(old_settings)
+            check(engine.repair_saved_settings(engine.world)==['S_AllowTravelToSpecialPlaces'],
+                  'Existing save was not repaired')
+            check((engine.world/server_settings.SETTINGS).read_bytes()==repaired, 'Mismatch between both repair paths')
+            check(engine.repair_saved_settings(engine.world)==[], 'A subsequent launch repeated the repair')
+            engine.assert_live_unchanged()
+            print('Verified save import and in-place startup repair against every upstream game script.')
+
             # A real Mono error in any candidate game script must keep the
             # already compiled deployment and its world records unchanged.
             engine.expected_live = engine.capture_live()
@@ -156,7 +177,7 @@ def qualify(fork, upstream):
             else:
                 raise AssertionError('Invalid game script was accepted')
             engine.assert_live_unchanged()
-            check(len(engine.compiler_calls)==6, 'Expected core and complete script checks for all three candidates')
+            check(len(engine.compiler_calls)==8, 'Expected three builds and two save compatibility checks')
             check(all('-d:MONO' in args for args in engine.compiler_calls), 'Mono defines were omitted')
             print('Verified real game-script compilation failure preserved the installed core and world.')
         except BaseException:

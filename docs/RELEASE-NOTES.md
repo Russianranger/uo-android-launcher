@@ -1,3 +1,9 @@
+# UO Memento Thor 0.2.26 — Imported save compatibility
+
+An older save can include a Settings.cs that predates fields required by the installed server. Play and Start server now repair missing literal settings offline, including the upstream travel flag that caused CS0117 in World.cs. The same check runs before an imported save replaces the live world. The launcher uses matching source metadata, checks the candidate against all scripts and preserves an original settings copy before writing. Existing values and custom scripts stay in place.
+
+Install over the previous Thor APK and launch the existing world. The first start can take longer while Mono checks the repair. See [instructions](UO-Memento-Mobile-0.2.26-Instructions.txt).
+
 # UO Memento Thor 0.2.25 — Pack, tracking and touch shortcuts
 
 Pack shows loaded bags, stacks, equipped items and weight. Star up to 24 item types per character to track totals by art and hue. The first three appear on Map and Status. Open bags in the game to load missing contents. Incomplete counts are marked.

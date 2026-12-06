@@ -1,0 +1,26 @@
+UO Memento Thor 0.2.26 · Imported save compatibility
+
+1. If a session is running, use Save & close session and wait for it to stop.
+2. Install UO-Memento-Thor-0.2.26-arm64.apk over Thor 0.2.23 through 0.2.25.
+   Keep the app and its data if Android refuses the update. The older Mobile
+   app has a separate package and retains its own data.
+3. Tap Play Memento or Start server. Keep your existing imported world.
+   No new realm, save import, complete session ZIP or source download is needed
+   for the missing travel setting when the matching server source is installed.
+4. Allow extra time on the first repaired start. Once the client opens, check
+   the imported character and world, then save and close as usual.
+
+What changed
+
+A save-data ZIP can include an older Info/Scripts/Settings.cs. The newer
+server needs S_AllowTravelToSpecialPlaces. Its upstream default is false.
+The launcher adds missing literal fields from the matching installed source,
+retains existing choices and checks the full script set against the installed
+server before activating a change. It keeps the original settings in the
+private work/backups folder. A successful repair is recorded in control.log.
+Future imports and restores use the same check before the world is swapped.
+
+If the check fails, keep the app installed and keep your original save ZIP.
+Export Journal support logs including server.log, build.log and control.log.
+The repair needs the local source corresponding to the installed server.
+The complete-session ZIP format and the second-screen controls are unchanged.

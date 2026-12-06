@@ -1,6 +1,7 @@
 """Local, token-authenticated Memento control service inside PRoot."""
 import argparse
 from concurrent.futures import ThreadPoolExecutor
+import hashlib
 import hmac
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -121,7 +122,6 @@ class Engine:
         repository, ref = selected['repository'], selected['ref']
         # Each repository gets its own cache; changing the selection cannot
         # silently keep fetching the origin from a previous clone.
-        import hashlib
         source = self.work/'sources'/('git-'+hashlib.sha256(repository.encode()).hexdigest()[:24])
         source.parent.mkdir(exist_ok=True)
         if not (source/'.git').is_dir():
@@ -294,6 +294,56 @@ class Engine:
     def prepare_dotnet(self,_):
         return install_dotnet(self.client,self.work/'client/dotnet')
 
+    def repair_saved_settings(self, world):
+        """Reconcile an older save's settings with the installed server, offline."""
+        self.require_stopped()
+        path = confined(world, server_settings.SETTINGS)
+        if not path.is_file(): return []
+        if path.resolve() != path or Path(world).is_symlink():
+            raise ValueError('The server settings must be a regular file in Info/Scripts.')
+        defaults = realm_sources.installed_defaults(world, self.server_source)
+        if defaults is None: return []
+        original = path.read_bytes()
+        retained = original.decode('utf-8')
+        if retained == defaults: return []
+        candidate, added = realm_sources.add_missing_settings(retained, defaults)
+        if not added: return []
+        # Test the temporary candidate alongside all custom scripts before changing
+        # Settings.cs. A failed check leaves the current installation untouched.
+        try:
+            realm_sources.check_scripts(world, self.command, candidate)
+        except (OSError, RuntimeError, ValueError, subprocess.TimeoutExpired) as error:
+            raise ValueError('Could not validate imported settings against the installed server. '
+                             'Your original settings were kept. Check build.log. '+str(error)) from error
+        digest = hashlib.sha256(original).hexdigest()
+        backup = confined(self.work, 'backups/settings-before-migration-'+digest+'.txt')
+        if backup.is_symlink() or (backup.exists() and backup.read_bytes() != original):
+            raise ValueError('Cannot preserve the original server settings. No changes made.')
+        if not backup.exists(): server_settings.write_text(backup, retained)
+        if path.read_bytes() != original:
+            raise ValueError('Server settings changed during validation. Try again.')
+        server_settings.write_text(path, candidate)
+        with (self.work/'logs/control.log').open('a') as log:
+            log.write('Save compatibility: added installed server defaults for '+', '.join(added)+'\n')
+        return added
+
+    def startup_error(self):
+        # Thousands of warnings may precede the compiler error. Only surface
+        # a recognized field name, never arbitrary game or account log text.
+        try:
+            with (self.work/'logs/server.log').open('rb') as log:
+                size = log.seek(0, os.SEEK_END)
+                log.seek(max(0, size-16384))
+                tail = log.read().decode('utf-8', errors='replace')
+            match = re.search(r"CS0117: [^\n]*[`']Server\.MySettings' does not contain a definition for "
+                              r"[`']([A-Za-z_]\w{0,127})'", tail)
+            if match:
+                return ('Server settings are missing '+match[1]+'. Check that the staged source matches your installed realm, '
+                        'then use Compile staged server source. Your save is still installed.')
+        except OSError:
+            pass
+        return 'Memento exited during script compilation or startup. Open server.log.'
+
     def server_start(self,_):
         if self.running():
             return {'message':'Server is already running'}
@@ -306,6 +356,7 @@ class Engine:
         with socket.socket() as probe:
             if probe.connect_ex(('127.0.0.1',2593)) == 0:
                 raise ValueError('Port 2593 is already in use')
+        self.repair_saved_settings(self.world)
         from log_retention import rotate
         rotate(self.work/'logs/server.log')
         with (self.work/'logs/server.log').open('ab') as log:
@@ -313,7 +364,7 @@ class Engine:
                                           stdin=subprocess.DEVNULL,stdout=log,stderr=subprocess.STDOUT,start_new_session=True)
         for _ in range(600):
             if not self.running():
-                raise RuntimeError('Memento exited during script compilation or startup. Open server.log.')
+                raise RuntimeError(self.startup_error())
             with socket.socket() as probe:
                 probe.settimeout(.5)
                 if probe.connect_ex(('127.0.0.1',2593)) == 0:
@@ -444,8 +495,10 @@ class Engine:
                 if (staging/name).exists():
                     shutil.rmtree(deployment/name,ignore_errors=True)
                     shutil.move(staging/name,deployment/name)
+            added = self.repair_saved_settings(deployment) if 'Info' in imported['folders'] else []
             swap_directory(deployment,self.world)
             message='Save data imported (Info, Saves and Backups only). Previous world backup: '+backup['file']
+            if added: message+=' Added missing server settings from this build: '+', '.join(added)+'.'
             if imported['legacy']: message+=' (Legacy Data content was skipped.)'
             return {'message':message}
         finally:
