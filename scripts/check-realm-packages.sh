@@ -98,7 +98,8 @@ fi
 cat "$logs/prepare.log"
 grep -q '"ok": true' "$logs/prepare.log"
 run_realm "$logs/dpkg-audit.log" /bin/sh -c 'dpkg --audit; command -v mcs; command -v mono'   # dash reports one name per call
-grep -q '/mcs$' "$logs/dpkg-audit.log" && grep -q '/mono$' "$logs/dpkg-audit.log"
+grep -q '/mcs$' "$logs/dpkg-audit.log"
+grep -q '/mono$' "$logs/dpkg-audit.log"
 test "$(grep -c -v -E '/(mcs|mono)$' "$logs/dpkg-audit.log")" -eq 0
 printf 'public static class RealmCheck { public static void Main() { System.Console.WriteLine("Realm Mono OK " + System.Environment.Version); } }\n' >"$home/work/realm-check.cs"
 run_realm "$logs/mono.log" /bin/sh -c 'mcs -out:/work/realm-check.exe /work/realm-check.cs && mono /work/realm-check.exe'
