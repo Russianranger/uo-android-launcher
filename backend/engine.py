@@ -110,9 +110,39 @@ class Engine:
         if shutil.which('mcs') and shutil.which('mono'):
             return {'message':'Mono compiler and server runtime are ready'}
         os.environ['DEBIAN_FRONTEND']='noninteractive'
-        self.command(['apt-get','update'],log='setup.log')
-        self.command(['apt-get','install','-y','mono-devel','libgdiplus','zlib1g','git','ca-certificates'],log='setup.log')
+        keep = ['--force-confdef','--force-confold']
+        log = self.work/'logs/setup.log'
+        start = log.stat().st_size if log.is_file() else 0
+        try:
+            # Finish a package step that was interrupted earlier, for example when
+            # Android denied dpkg's hard links before 0.2.28. Whatever dpkg alone
+            # cannot finish, such as a missing dependency, apt completes below.
+            try: self.command(['dpkg']+keep+['--configure','-a'],log='setup.log')
+            except RuntimeError: pass
+            self.command(['apt-get','update'],log='setup.log')
+            self.command(['apt-get','install','-y','--fix-broken']+[arg for option in keep for arg in ('-o','Dpkg::Options::='+option)]+
+                         ['mono-devel','libgdiplus','zlib1g','git','ca-certificates'],log='setup.log')
+        except RuntimeError as error:
+            raise RuntimeError(self.setup_error(error, start)) from error
+        if not (shutil.which('mcs') and shutil.which('mono')):
+            raise RuntimeError('Package setup finished without the Mono compiler. Open setup.log for details.')
         return {'message':'Mono compiler installed. Pull and compile Memento next.'}
+
+    def setup_error(self, error, start=0):
+        # dpkg needs link(2) for upgrade backups and status-old. PRoot emulates
+        # hard links that Android denies; name the cause if that ever fails.
+        # Only this attempt's output counts, not failures from older builds.
+        try:
+            with (self.work/'logs/setup.log').open('rb') as log:
+                size = log.seek(0, os.SEEK_END)
+                log.seek(max(0, start, size-16384))
+                tail = log.read().decode('utf-8', errors='replace')
+        except OSError:
+            return str(error)
+        if re.search(r'(unable to make backup link|error creating new backup file)[^\n]*Permission denied', tail):
+            return ('Android denied a hard link that the package manager needs. Export support logs and '
+                    'include your Android version. Open setup.log for details.')
+        return str(error)
 
     def pull_compile(self, args):
         self.require_stopped()

@@ -1,0 +1,41 @@
+UO Memento Mobile 0.2.28 · Android 16 Realm setup fix
+
+Updating
+
+Close the realm runtime and the client. Install UO-Memento-Mobile-0.2.28.apk
+over UO Memento Mobile 0.2.22. Android keeps the app's data, so the runtime,
+imported client, world and settings stay in place. Keep the installed app if
+Android refuses the update.
+
+If Prepare Mono compiler failed before
+
+Open Realm setup and tap Prepare Mono compiler again. The app first finishes
+the interrupted package step, then installs Mono. Allow several minutes and
+at least 400 MB of free space. You do not need to clear app data or reinstall
+the runtime. Then pull and compile the server and press Play.
+
+If it still fails, open Journal, export support logs and send the ZIP. The
+export now includes the Android version and security patch.
+
+What changed
+
+Some Android 16 devices deny apps the hard links that Debian's package
+manager uses for upgrade backups and its package database. The realm runtime
+now emulates those links inside PRoot, so package setup can finish. Git still
+writes ordinary files. Complete session backups and world exports keep
+working as before.
+
+Newest Memento
+
+Pull and compile works with the newest Memento source (d30bef6 on both the
+upstream and fork main branches). An existing world receives the new
+S_AllowTravelToSpecialPlaces setting automatically, with its default of
+false. Relic boxes, house remodeling tools and achievements now use card
+layouts. TazUO 5.2.0 cannot tap a card's body yet. Tap the small radio or
+arrow button on each card instead.
+
+Thor companion
+
+This release includes the optional Thor second-screen companion from the
+Thor test builds. It is off by default and needs a second display. See the
+0.2.25 and 0.2.27 instructions for its controls.

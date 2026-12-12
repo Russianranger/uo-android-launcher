@@ -39,10 +39,8 @@ final class RuntimeManager {
         write(new File(rootfs,"etc/hosts"),"127.0.0.1 localhost\n::1 localhost\n");
         write(new File(rootfs,"etc/resolv.conf"),"nameserver 1.1.1.1\nnameserver 8.8.8.8\n");
         File natives=new File(context.getApplicationInfo().nativeLibraryDir);
-        List<String> args=new ArrayList<>(Arrays.asList(new File(natives,"libproot.so").getPath(),"--kill-on-exit","-0","-r",rootfs.getPath(),
-            "-b","/dev","-b","/proc","-b",work+":/work","-b",backend+":/opt/uo","-b",tmp+":/tmp","-w","/work",
-            "/usr/bin/env","-i","HOME=/root","USER=root","PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin","LANG=C.UTF-8","TMPDIR=/tmp","PYTHONUNBUFFERED=1",
-            "/usr/bin/python3","/opt/uo/engine.py","--token-file","/work/run/api-token"));
+        // Emulates hard links that Android may deny; see RealmCommand.
+        List<String> args=RealmCommand.build(new File(natives,"libproot.so").getPath(),rootfs.getPath(),work.getPath(),backend.getPath(),tmp.getPath(),RealmCommand.ENGINE);
         ProcessBuilder builder=new ProcessBuilder(args);prootEnvironment(builder,natives,tmp);
         LogRetention.rotate(new File(work,"logs/runtime.log"));builder.redirectErrorStream(true);builder.redirectOutput(ProcessBuilder.Redirect.appendTo(new File(work,"logs/runtime.log")));
         process=builder.start();status="Opening realm runtime…";
@@ -70,7 +68,10 @@ final class RuntimeManager {
     JSONObject exportLogs()throws Exception {
         try{AndroidExitDiagnostics.collect(context,work);}
         catch(Exception unavailable){recordFailure("android_exit_diagnostics",unavailable);}
-        File file=LocalLogs.export(work,new JSONObject().put("version",BuildConfig.VERSION_NAME).put("device",android.os.Build.MODEL).put("runtime",nativeState()).put("client",ClientRuntime.get(context).state()).toString(2));
+        File file=LocalLogs.export(work,new JSONObject().put("version",BuildConfig.VERSION_NAME).put("device",android.os.Build.MODEL)
+            .put("manufacturer",android.os.Build.MANUFACTURER).put("android",android.os.Build.VERSION.RELEASE)
+            .put("sdk",android.os.Build.VERSION.SDK_INT).put("security_patch",android.os.Build.VERSION.SECURITY_PATCH)
+            .put("runtime",nativeState()).put("client",ClientRuntime.get(context).state()).toString(2));
         return new JSONObject().put("file","exports/"+file.getName());
     }
     void recordFailure(String op,Exception e){try{LocalLogs.failure(work,op,e);}catch(IOException ignored){android.util.Log.e("Memento",op,e);}}

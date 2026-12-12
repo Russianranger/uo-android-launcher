@@ -1,3 +1,15 @@
+# UO Memento Mobile 0.2.28 — Android 16 Realm setup fix
+
+On some Android 16 devices, including a Pixel 9 Pro, **Prepare Mono compiler** failed with `Command failed (code 100)`, and every retry failed again. Android denied the hard links that Debian's package manager needs for upgrade backups and its package database, which left package setup interrupted. The Realm runtime now emulates hard links inside PRoot. **Prepare Mono compiler** also finishes any interrupted package step before installing.
+
+Install over 0.2.22 and tap **Prepare Mono compiler** again. You do not need to clear app data, and the runtime, client and world stay in place. Git still writes ordinary files, and complete session backups keep working. Support log exports now include the Android version and security patch.
+
+The launcher compiles the newest Memento (`d30bef6`, fork and upstream `main`) and updates older worlds to it, adding the new `S_AllowTravelToSpecialPlaces` setting. Relic boxes, house remodeling tools and achievements now use TazUO tap areas, which the supported TazUO 5.2.0 client skips. Each card keeps its regular radio or arrow button.
+
+CI installs Mono in the published Realm runtime under the app's PRoot while denying hard links as the device does. Without emulation, the reported failure reproduces. With this build, setup repairs the interrupted state, installs Mono, and compiles and runs C#. A physical Android 16 setup is the final confirmation. See [details](REALM-PACKAGES-0.2.28.md) and [instructions](UO-Memento-Mobile-0.2.28-Instructions.txt).
+
+This Mobile release also includes the optional Thor companion and imported-save repair from 0.2.23–0.2.27 below. The companion is off by default.
+
 # UO Memento Thor 0.2.27 — Backpack and equipment controls
 
 Tap ⋯ on Pack to use an item, move it between bags or equip it. Select a quantity and confirm before moving a stack. Use Equipped to return gear to the backpack. Open in game loads the current container through TazUO. The upper screen handles targets. Existing tracking, shortcuts and imported saves are preserved.

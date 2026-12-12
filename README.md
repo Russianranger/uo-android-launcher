@@ -1,5 +1,13 @@
 # UO Memento Mobile
 
+## Official release 0.2.28
+
+[Download the APK](https://github.com/Russianranger/uo-android-launcher/releases/download/v0.2.28/UO-Memento-Mobile-0.2.28.apk) · [Release and checksums](https://github.com/Russianranger/uo-android-launcher/releases/tag/v0.2.28)
+
+**Realm setup on Android 16:** some devices, including a Pixel 9 Pro, deny apps the hard links that Debian's package manager uses. **Prepare Mono compiler** stopped with code 100 and could not recover. The Realm runtime now emulates hard links inside PRoot, and setup repairs an interrupted package step first. Install over 0.2.22 and tap **Prepare Mono compiler** again; no data clearing is needed. See [instructions](docs/UO-Memento-Mobile-0.2.28-Instructions.txt) and [cause, change and qualification](docs/REALM-PACKAGES-0.2.28.md).
+
+The launcher compiles and updates worlds to the newest Memento (`d30bef6`). Older saves receive the new travel setting automatically. New card gumps keep regular buttons for the supported TazUO 5.2.0 client. This release also contains the optional Thor companion below, which is off by default.
+
 ## Thor companion test · 0.2.27
 
 **Pack → ⋯** now opens item controls. Use an item, move a full or partial stack between your bags, equip a wearable item or return gear to the backpack. Tap a bag to browse it and choose **Open in game** to load it on the main screen. [Controls and installation](docs/UO-Memento-Mobile-0.2.27-Instructions.txt)

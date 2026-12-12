@@ -24,6 +24,12 @@ public final class SessionArchiveHostTest {
     static void fixture(Path home)throws Exception {
         runtime(home,"rootfs",false);runtime(home,"work/client/runtime-fex-v1",true);
         write(home,"rootfs/var/lib/dpkg/info/test:arm64.list","installed Mono package state");
+        // PRoot --link2symlink keeps dpkg's status-old as an emulated hard link. Its
+        // links hold canonical absolute host paths into the app home (realpath'd binding).
+        Path dpkg=home.toRealPath().resolve("rootfs/var/lib/dpkg");
+        write(home,"rootfs/var/lib/dpkg/.l2s.status0001.0001","Package: zlib1g-dev\nStatus: install ok installed\n");
+        Files.createSymbolicLink(dpkg.resolve(".l2s.status0001"),dpkg.resolve(".l2s.status0001.0001"));
+        Files.createSymbolicLink(dpkg.resolve("status-old"),dpkg.resolve(".l2s.status0001"));
         write(home,"rootfs/var/cache/apt/download.deb","cache excluded");write(home,"rootfs/var/log/apt/history.log","log excluded");
         write(home,"rootfs/run/guest.pid","PID excluded");write(home,"work/client/runtime-fex-v1/tmp/guest.tmp","tmp excluded");
         Files.createSymbolicLink(home.resolve("rootfs/bin"),Path.of("usr/bin"));
@@ -79,6 +85,9 @@ public final class SessionArchiveHostTest {
         check(Files.readSymbolicLink(stage.resolve("work/client/prefix-fex-v1/dosdevices/z:")).equals(Path.of("/")),"Wine guest-root link lost");
         check(Files.readSymbolicLink(stage.resolve("work/server/Data/Files/tiledata.mul")).toString().startsWith("/work/"),"Guest assets link lost");
         check(!Files.readSymbolicLink(stage.resolve("work/source/local-client")).isAbsolute(),"Android home symlink was not made portable");
+        check(Files.readSymbolicLink(stage.resolve("rootfs/var/lib/dpkg/status-old")).equals(Path.of(".l2s.status0001")),"Emulated dpkg link was not made portable");
+        check(Files.readSymbolicLink(stage.resolve("rootfs/var/lib/dpkg/.l2s.status0001")).equals(Path.of(".l2s.status0001.0001")),"Emulated link chain was not made portable");
+        check(Files.readString(stage.resolve("rootfs/var/lib/dpkg/status-old")).startsWith("Package: zlib1g-dev"),"Emulated dpkg link is unreadable after restore");
         check(SessionArchive.mode(stage.resolve("rootfs/usr/bin/git"))==0755,"Executable mode lost");check(SessionArchive.mode(stage.resolve("work/server/Info/readonly.cfg"))==0444,"Read-only mode lost");
         check(!Files.isSameFile(stage.resolve("rootfs/usr/bin/git"),stage.resolve("rootfs/usr/bin/git-copy")),"Hard links were recreated");
         for(String path:new String[]{"work/exports","work/incoming","work/run","work/logs","work/server-staging","work/sources","work/client/current.previous","rootfs/var/cache/apt/download.deb","rootfs/var/log/apt/history.log","rootfs/run/guest.pid","work/client/runtime-fex-v1/tmp/guest.tmp","work/backups/metadata-memento-world-123.zip.json"})check(!Files.exists(stage.resolve(path),LinkOption.NOFOLLOW_LINKS),"Archived excluded content: "+path);
