@@ -21,7 +21,7 @@ guest() {
   fresh
   if [ "$mode" = compatibility ]; then export PROOT_NO_SECCOMP=1; else unset PROOT_NO_SECCOMP; fi
   timeout 900 "${argv[@]}" >"/check/logs/$name.log" 2>&1 || code=$?
-  for log in client-links-xtigervnc client-prefix client-wine-check; do
+  for log in client-links-xtigervnc client-prefix client-wine-check client-prefix-stop client-prefix-wait; do
     if [ -f "$storage/logs/$log.log" ]; then cp "$storage/logs/$log.log" "/check/logs/$name-$log.log"; fi
   done
   if [ "$mode" = accelerated ] && ! grep -q 'seccomp acceleration observed' "/check/logs/$name.log"; then
@@ -34,6 +34,8 @@ expect_pass() { # MODE COMMAND NAME MARKER
   if ! guest "$1" "$2" "$3"; then echo "$3 failed"; return 1; fi
   grep -q "$4" "/check/logs/$3.log" || { echo "$3: missing $4"; return 1; }
   echo "pass: $3"
+  # Hard-link audit and fallback use, for the job log.
+  grep -hE '^(EMULATED_LINKS|execmod fallback used)' "/check/logs/$3.log" | sed 's/^/  /' || true
 }
 
 expect_failure() { # MODE COMMAND NAME MESSAGE...: every message must appear in the run's logs

@@ -86,6 +86,10 @@ for step in xauth hard-links x-lock display prefix prefix-0.3.1; do
   test "$(($(wc -l <"$root/commands/current-$step.args") - $(wc -l <"$root/commands/control-$step.args")))" = 1
 done
 cp "$root/commands/current-display.args" "$logs/client-command.txt"
+# On Android all app storage belongs to the app, and PRoot -0 shows it as root's.
+# The guest runs as root here, so give it the folders the host created (Wine's
+# server refuses a prefix that is "not owned by you"). finish() hands them back.
+sudo chown -R 0:0 "$root/app"
 
 docker run --rm --init --cap-add SYS_PTRACE --security-opt seccomp=unconfined \
   --security-opt apparmor=memento-client-links -v "$root:/check" memento-client-links:1 \

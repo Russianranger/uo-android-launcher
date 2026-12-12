@@ -148,6 +148,10 @@ for mode in compatibility accelerated; do
   if [ "$mode" = compatibility ]; then export PROOT_NO_SECCOMP=1; else unset PROOT_NO_SECCOMP; fi
   timeout 600 /check/proot/src/proot "${proot_options[@]}" -r / /bin/bash /check/proot-probes.sh >"/check/logs/proot-$mode.log" 2>&1
   if [ "$mode" = accelerated ]; then grep -q 'seccomp acceleration observed' "/check/logs/proot-$mode.log"; fi
+  # Hard-link audit and execmod fallback use, for the job log.
+  echo "PRoot $mode: $(grep -h 'Emulated hard links' "/check/logs/proot-$mode.log")"
+  sed 's/^/  emulated: /' /check/logs/proot-emulated-links-fex-prefix-$mode.log | head -40 || true
+  echo "  execmod fallback notes so far: $(cat /check/logs/proot-*.log | grep -c 'memento-execmod: Android denied execmod' || true)"
   # Preserve diagnostics separately instead of overwriting the first result.
   mkdir -p "/check/logs/$mode"
   cp /check/logs/proot-*.log "/check/logs/$mode/"
