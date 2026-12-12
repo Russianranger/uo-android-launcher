@@ -78,6 +78,10 @@ x86_64-w64-mingw32-gcc -O2 -Wall -Wextra -Werror tests/fna-vulkan-probe.c -I "$p
   -I "$probe/sdk/x86_64-w64-mingw32/include" -L "$probe/sdk/x86_64-w64-mingw32/lib" -lSDL3 -o "$probe/graphics/probe.exe"
 x86_64-w64-mingw32-gcc -O2 -Wall -Wextra -Werror tests/wasapi-audio-probe.c \
   -I "$probe/sdk/x86_64-w64-mingw32/include" -L "$probe/sdk/x86_64-w64-mingw32/lib" -lSDL3 -lm -o "$probe/graphics/audio-probe.exe"
+# The client's PRoot options from ClientCommand, so the PRoot probes below run
+# Wine, .NET, Vulkan and audio with the app's hard-link emulation.
+bash scripts/check-client-command.sh --print-options >"$probe/proot-options"
+grep -qx -- '--link2symlink' "$probe/proot-options"
 # Run Windows x64 .NET on a native ARM64 Wine/FEX image, without Box64.
 docker run --rm --init -i --cap-add SYS_PTRACE --security-opt seccomp=unconfined -v "$PWD/runtime-work/fex:/check" memento-fex:1 bash <<'PROBE'
 set -euo pipefail
@@ -132,10 +136,11 @@ make -C /check/proot/src -j4 HAS_LOADER_32BIT= PROOT_UNBUNDLE_LOADER=/unused >/c
 export WINEPREFIX=/tmp/fex-prefix-proot
 # Verify both the retained compatibility mode and automatic acceleration.
 export PROOT_LOADER=/check/proot/src/loader/loader PROOT_TMP_DIR=/tmp TRASC_PROOT_REPORT=1
+mapfile -t proot_options </check/proot-options
 for mode in compatibility accelerated; do
   export WINEPREFIX="/tmp/fex-prefix-$mode"
   if [ "$mode" = compatibility ]; then export PROOT_NO_SECCOMP=1; else unset PROOT_NO_SECCOMP; fi
-  timeout 600 /check/proot/src/proot --kill-on-exit --sysvipc -0 -r / /bin/bash /check/proot-probes.sh >"/check/logs/proot-$mode.log" 2>&1
+  timeout 600 /check/proot/src/proot "${proot_options[@]}" -r / /bin/bash /check/proot-probes.sh >"/check/logs/proot-$mode.log" 2>&1
   if [ "$mode" = accelerated ]; then grep -q 'seccomp acceleration observed' "/check/logs/proot-$mode.log"; fi
   # Preserve diagnostics separately instead of overwriting the first result.
   mkdir -p "/check/logs/$mode"

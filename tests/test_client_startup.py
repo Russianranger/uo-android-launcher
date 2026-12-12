@@ -354,6 +354,26 @@ class StartupTests(unittest.TestCase):
         supervisor.spawn.assert_not_called()
         self.assertEqual((runner.CLIENT/'settings.json').read_text(),'{}')
 
+    def test_display_starts_with_a_written_cookie_and_no_xauth(self):
+        # Android 16+ denies xauth's link(2) lock (Pixel 9 Pro: "error in locking authority file").
+        supervisor=runner.Supervisor(self.request);supervisor.run=Mock()
+        display=Mock();display.poll.return_value=None
+        supervisor.spawn=Mock(return_value=display)
+        (runner.SESSION/'display.sock').touch()
+        def prefix():raise RuntimeError('test finished after the display')
+        supervisor.prepare_prefix=prefix
+        with patch.object(runner.subprocess,'run') as run,patch.object(runner.client_presentation,'start',return_value={}),\
+             patch.object(runner.client_presentation,'start_input',return_value={}):
+            with self.assertRaisesRegex(RuntimeError,'test finished'):supervisor.start()
+        self.assertFalse([call for call in run.call_args_list if 'xauth' in str(call)])
+        self.assertFalse([call for call in supervisor.run.call_args_list if 'xauth' in str(call)])
+        self.assertEqual(supervisor.spawn.call_args_list[0].args[0],runner.display_command(self.request,'/session/Xauthority'))
+        self.assertEqual(supervisor.env['XAUTHORITY'],'/session/Xauthority')
+        data=(runner.SESSION/'Xauthority').read_bytes()
+        header=b'\xff\xff\x00\x00\x00\x018\x00\x12MIT-MAGIC-COOKIE-1\x00\x10'
+        self.assertEqual(data[:len(header)],header)
+        self.assertEqual(len(data),len(header)+16)
+
     def test_display_readiness_is_published_after_presentation_and_input(self):
         supervisor=runner.Supervisor(self.request);supervisor.run=Mock()
         display=Mock();display.poll.return_value=None

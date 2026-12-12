@@ -129,9 +129,9 @@ final class ClientRuntime {
             RuntimeManager.write(new File(run,"request.json"),launchRequest.toString());
             RuntimeManager.write(new File(root,"etc/hosts"),"127.0.0.1 localhost\n::1 localhost\n");
             File natives=new File(context.getApplicationInfo().nativeLibraryDir),logs=new File(server.work,"logs");
-            List<String> args=new ArrayList<>(Arrays.asList(new File(natives,"libproot.so").getPath(),"--kill-on-exit","--sysvipc","-0","-r",root.getPath(),
-                "-b","/dev","-b","/proc","-b","/sys","-b",client+":/client","-b",dotnet+":/dotnet","-b",prefix+":/prefix","-b",run+":/session","-b",logs+":/logs","-b",backend+":/opt/uo-client","-b",tmp+":/tmp","-w","/client",
-                "/usr/bin/env","-i","HOME=/root","USER=root","PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin","LANG=C.UTF-8","TMPDIR=/tmp","PYTHONUNBUFFERED=1","/usr/bin/python3","/opt/uo-client/uo_client_runner.py"));
+            // Emulates hard links that Android may deny; see ClientCommand.
+            List<String> args=ClientCommand.build(new File(natives,"libproot.so").getPath(),root.getPath(),client.getPath(),dotnet.getPath(),prefix.getPath(),
+                run.getPath(),logs.getPath(),backend.getPath(),tmp.getPath(),ClientCommand.RUNNER);
             ProcessBuilder builder=new ProcessBuilder(args);RuntimeManager.prootEnvironment(builder,natives,tmp);
             // The pinned PRoot checks kernel support and falls back when its
             // seccomp acceleration is unavailable. Keep the server's policy

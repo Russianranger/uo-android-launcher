@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import secrets
 import signal
+import struct
 import subprocess
 import threading
 import time
@@ -34,6 +35,34 @@ stopped=False
 
 def windows_path(relative):
     return 'D:\\'+str(relative).replace('/','\\')
+
+
+def write_xauthority(path,display,cookie):
+    """Write this launch's X cookie without xauth.
+
+    xauth locks its file with link(2), which Android 16 and later can deny in app
+    storage (Pixel 9 Pro, Android 17: "xauth: error in locking authority file").
+    The file belongs to one launch and is written once, before the X server
+    starts, so it needs no lock. FamilyWild matches every client address, so the
+    entry does not depend on the guest's hostname.
+    """
+    if len(cookie)!=16:raise ValueError('An MIT-MAGIC-COOKIE-1 is 16 bytes')
+    def counted(value):return struct.pack('>H',len(value))+value
+    entry=struct.pack('>H',0xFFFF)+counted(b'')+counted(display.encode('ascii'))+counted(b'MIT-MAGIC-COOKIE-1')+counted(cookie)
+    path.unlink(missing_ok=True)
+    with os.fdopen(os.open(path,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600),'wb') as handle:handle.write(entry)
+
+
+def display_command(request,authority):
+    # -nolock: Xtigervnc also makes its display lock with link(2). Each launch has
+    # a fresh /tmp and one server, so the lock protects nothing here.
+    return ['Xtigervnc',':8','-geometry',request['resolution'],'-depth','24','-rfbport','-1',
+            '-rfbunixpath','/session/display.sock','-rfbunixmode','0600','-SecurityTypes','None',
+            '-nolisten','tcp','-nolock','-auth',authority,'-AlwaysShared','-FrameRate',str(request['display_fps']),
+            # Native Surface already compares captured pixels;
+            # the RFB socket is retained for input and fallback.
+            '-CompareFB','0' if request.get('presentation_mode')=='native_surface' else '2',
+            '-desktop','UO Memento Mobile']
 
 
 class Supervisor:
@@ -342,15 +371,8 @@ class Supervisor:
         if request.get('audio',True):
             client_audio.configure_environment(self.env,SESSION)
             self.update(audio=client_audio.prepare(self.root,SESSION))
-        (SESSION/'Xauthority').touch(mode=0o600)
-        subprocess.run(['xauth','-f',self.env['XAUTHORITY'],'add',':8','.',secrets.token_hex(16)],check=True)
-        display=self.spawn(['Xtigervnc',':8','-geometry',request['resolution'],'-depth','24','-rfbport','-1',
-                            '-rfbunixpath','/session/display.sock','-rfbunixmode','0600','-SecurityTypes','None',
-                            '-nolisten','tcp','-auth',self.env['XAUTHORITY'],'-AlwaysShared','-FrameRate',str(request['display_fps']),
-                            # Native Surface already compares captured pixels;
-                            # the RFB socket is retained for input and fallback.
-                            '-CompareFB','0' if request.get('presentation_mode')=='native_surface' else '2',
-                            '-desktop','UO Memento Mobile'],'client-display.log')
+        write_xauthority(SESSION/'Xauthority','8',secrets.token_bytes(16))
+        display=self.spawn(display_command(request,self.env['XAUTHORITY']),'client-display.log')
         for _ in range(150):
             if self.stopping():return
             if display.poll() is not None:raise RuntimeError('Embedded display failed. Open client-display.log')

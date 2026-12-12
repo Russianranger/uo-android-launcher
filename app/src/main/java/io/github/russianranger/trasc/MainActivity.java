@@ -94,9 +94,20 @@ public final class MainActivity extends Activity {
         if(!state.optBoolean("mono_ready"))throw new IOException("Open Realm setup and prepare the Mono compiler first");
         if(state.optBoolean("ready"))return;
         String jobId=state.optBoolean("running")?null:realm("server_start",new JSONObject()).getString("id");
-        long deadline=android.os.SystemClock.elapsedRealtime()+660000;
+        long deadline=android.os.SystemClock.elapsedRealtime()+660000;int dropped=0;
         while(android.os.SystemClock.elapsedRealtime()<deadline){
-            runtime.session.checkCancelled();state=realm("state",new JSONObject());
+            runtime.session.checkCancelled();
+            JSONObject response;
+            try{response=runtime.request("state",new JSONObject());dropped=0;}
+            catch(IOException connection){
+                // One local state poll can drop while Memento starts (a Pixel 9 Pro logged
+                // "unexpected end of stream"); the start job keeps running, so poll again.
+                // Timeouts, a stopped runtime and repeated drops still end the launch.
+                if(connection instanceof java.net.SocketTimeoutException||!runtime.alive()||++dropped>=3)throw connection;
+                Thread.sleep(500);continue;
+            }
+            if(!response.getBoolean("ok"))throw new IOException(response.optString("error"));
+            state=response.getJSONObject("result");
             boolean jobDone=jobId==null;
             if(jobId!=null){
                 JSONArray jobs=state.getJSONArray("jobs");boolean found=false;

@@ -1,6 +1,20 @@
-UO Memento Mobile 0.3.0 · New app, Update World and Android 16 setup fix
+UO Memento Mobile 0.3.1 · Client start fix for Android 16 and later
 
-A new app
+Installing 0.3.1
+
+0.3.1 installs over 0.3.0 and keeps your world and settings. Coming from the
+old app (0.2.22 or earlier)? Follow "A new app" below first.
+
+If the client stopped at xauth
+
+On some Android 16 and later devices, such as a Pixel 9 Pro on Android 17,
+Play stopped right after the server started, with "xauth ... returned
+non-zero exit status 1". Android denies apps hard links, and the client's
+display setup used them. 0.3.1 starts the display without them. Install 0.3.1
+and press Play. If the client still does not start, open Journal, export
+support logs and send the ZIP.
+
+A new app (0.3.0)
 
 The signing key of UO Memento Mobile 0.2.22 was lost, so Android cannot
 update it. 0.3.0 is a new app that installs next to the old one. From now on

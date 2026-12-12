@@ -24,7 +24,7 @@ With hard links denied, no dpkg operation can complete, including `dpkg --config
 
 ## Change
 
-- `RealmCommand` builds the Realm PRoot command. It adds `--link2symlink`, which emulates hard links with symbolic links. The client runtime is unchanged.
+- `RealmCommand` builds the Realm PRoot command. It adds `--link2symlink`, which emulates hard links with symbolic links. The client runtime was unchanged in 0.3.0; 0.3.1 adds the same emulation there ([client start](CLIENT-DISPLAY-0.3.1.md)).
 - The Realm guest sets `core.createObject=rename` for Git. Git already falls back to `rename(2)` when a link fails. Keeping that behavior leaves server source caches as ordinary files, not emulated link chains.
 - **Prepare Mono compiler** runs `dpkg --configure -a`, then `apt-get update` and `apt-get install --fix-broken` with `--force-confdef --force-confold`. An interrupted install from an earlier build is repaired in place. It then confirms that `mcs` and `mono` exist. If this attempt's output shows the hard-link signature, the error names Android's denial.
 - Support log exports record the manufacturer, Android release, SDK level and security patch.

@@ -1,14 +1,16 @@
 # UO Memento Mobile
 
-## Official release 0.3.0
+## Official release 0.3.1
 
-[Download the APK](https://github.com/Russianranger/uo-android-launcher/releases/download/v0.3.0/UO-Memento-Mobile-0.3.0.apk) · [Release and checksums](https://github.com/Russianranger/uo-android-launcher/releases/tag/v0.3.0) · [Instructions](docs/UO-Memento-Mobile-0.3.0-Instructions.txt)
+[Download the APK](https://github.com/Russianranger/uo-android-launcher/releases/download/v0.3.1/UO-Memento-Mobile-0.3.1.apk) · [Release and checksums](https://github.com/Russianranger/uo-android-launcher/releases/tag/v0.3.1) · [Instructions](docs/UO-Memento-Mobile-0.3.1-Instructions.txt)
 
-**New app identity.** 0.2.22's signing key was lost, so 0.3.0 installs as a new app (`io.github.russianranger.uomemento.mobile`) next to the old one. From now on it is signed with a permanent key ([signing](docs/SIGNING.md)). Move your world with **Saves → Save & export** in the old app, or everything with a complete session backup, then import it in the new app.
+**Client start fix for Android 16 and later.** The client no longer stops with `xauth: error in locking authority file` on devices that deny apps hard links, such as a Pixel 9 Pro on Android 17. Starting the display now needs no hard links, and the client runtime emulates them like the Realm runtime ([cause and qualification](docs/CLIENT-DISPLAY-0.3.1.md)). 0.3.1 installs over 0.3.0 and keeps your world.
 
-**Update your world the Memento way.** **Realm → Forge the server → Pull & update world** automates Memento's upgrade guide. It backs up your current world, installs the new release, and copies your Info, Saves and Backups into it, so accounts, characters, items and houses carry over. **Preserve old accounts** is checked by default; unchecking it starts over in the release's own world, after a confirmation ([details](docs/WORLD-UPDATE-0.3.0.md)).
+**New app identity (0.3.0).** 0.2.22's signing key was lost, so 0.3.0 installs as a new app (`io.github.russianranger.uomemento.mobile`) next to the old one. From now on it is signed with a permanent key ([signing](docs/SIGNING.md)). Move your world with **Saves → Save & export** in the old app, or everything with a complete session backup, then import it in the new app.
 
-**Android 16 setup fix.** **Prepare Mono compiler** no longer fails on devices that deny apps hard links, and it repairs an interrupted package step ([cause and qualification](docs/REALM-PACKAGES-0.3.0.md)). The launcher builds the newest Memento (`d30bef6`). This release also contains the optional Thor companion below, which is off by default.
+**Update your world the Memento way (0.3.0).** **Realm → Forge the server → Pull & update world** automates Memento's upgrade guide. It backs up your current world, installs the new release, and copies your Info, Saves and Backups into it, so accounts, characters, items and houses carry over. **Preserve old accounts** is checked by default; unchecking it starts over in the release's own world, after a confirmation ([details](docs/WORLD-UPDATE-0.3.0.md)).
+
+**Android 16 setup fix (0.3.0).** **Prepare Mono compiler** no longer fails on devices that deny apps hard links, and it repairs an interrupted package step ([cause and qualification](docs/REALM-PACKAGES-0.3.0.md)). The launcher builds the newest Memento (`d30bef6`). This release also contains the optional Thor companion below, which is off by default.
 
 ## Thor companion test · 0.2.27
 

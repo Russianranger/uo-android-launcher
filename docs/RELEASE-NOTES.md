@@ -1,3 +1,11 @@
+# UO Memento Mobile 0.3.1 — Client start fix for Android 16 and later
+
+**The client starts on devices that deny hard links.** On a Pixel 9 Pro running Android 17, Play stopped right after the server came up, with `Command '['xauth', …]' returned non-zero exit status 1`. The support log showed `xauth: error in locking authority file /session/Xauthority`. Android denies apps hard links, and xauth locks its file with one. The X server's display lock, the next step, uses one too. The client runtime now emulates hard links inside PRoot, as the Realm runtime has since 0.3.0. The launcher also writes the display's login cookie itself and starts the X server without a lock file, so starting the display needs no hard links at all. CI reproduces both device failures with hard links denied, then starts an authenticated display in both PRoot modes ([details](CLIENT-DISPLAY-0.3.1.md)).
+
+**Steadier Play.** While the server was starting, one dropped status check could end Play with `unexpected end of stream`. Play now checks again. A stopped runtime or repeated failures still end it.
+
+0.3.1 installs over 0.3.0 with the same permanent key, and keeps your world and settings. Coming from 0.2.22 or earlier, see the 0.3.0 notes below to move your world to the new app.
+
 # UO Memento Mobile 0.3.0 — New app identity, Update World and Android 16 setup fix
 
 **A new app with a permanent key.** The signing key of UO Memento Mobile 0.2.22 was lost, so Android cannot update it. 0.3.0 is a new app, `io.github.russianranger.uomemento.mobile`, that installs next to the old one. It is signed with a permanent key that lives in repository secrets and offline copies. CI can no longer generate, cache or lose it ([signing](SIGNING.md)).
@@ -10,7 +18,7 @@ To move your world, use **Saves → Save & export** in the old app and import th
 
 **Newest Memento.** The launcher compiles the newest Memento (`d30bef6`, fork and upstream `main`). It updates older worlds to it and adds the new `S_AllowTravelToSpecialPlaces` setting. Relic boxes, house remodeling tools and achievements now use TazUO tap areas, which the supported TazUO 5.2.0 client skips. Each card keeps its regular radio or arrow button.
 
-This release also includes the optional Thor companion and imported-save repair from 0.2.23–0.2.27 below. The companion is off by default. See the [instructions](UO-Memento-Mobile-0.3.0-Instructions.txt).
+This release also includes the optional Thor companion and imported-save repair from 0.2.23–0.2.27 below. The companion is off by default. See the [instructions](UO-Memento-Mobile-0.3.1-Instructions.txt).
 
 # UO Memento Thor 0.2.27 — Backpack and equipment controls
 
