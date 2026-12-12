@@ -1,14 +1,16 @@
-# UO Memento Mobile 0.2.28 — Android 16 Realm setup fix
+# UO Memento Mobile 0.3.0 — New app identity, Update World and Android 16 setup fix
 
-On some Android 16 devices, including a Pixel 9 Pro, **Prepare Mono compiler** failed with `Command failed (code 100)`, and every retry failed again. Android denied the hard links that Debian's package manager needs for upgrade backups and its package database, which left package setup interrupted. The Realm runtime now emulates hard links inside PRoot. **Prepare Mono compiler** also finishes any interrupted package step before installing.
+**A new app with a permanent key.** The signing key of UO Memento Mobile 0.2.22 was lost, so Android cannot update it. 0.3.0 is a new app, `io.github.russianranger.uomemento.mobile`, that installs next to the old one. It is signed with a permanent key that lives in repository secrets and offline copies. CI can no longer generate, cache or lose it ([signing](SIGNING.md)).
 
-Install over 0.2.22 and tap **Prepare Mono compiler** again. You do not need to clear app data, and the runtime, client and world stay in place. Git still writes ordinary files, and complete session backups keep working. Support log exports now include the Android version and security patch.
+To move your world, use **Saves → Save & export** in the old app and import that ZIP in the new one. To move everything, use **Journal → Back up & export complete session**. Run only one app at a time, and uninstall the old app once the new one plays your world.
 
-The launcher compiles the newest Memento (`d30bef6`, fork and upstream `main`) and updates older worlds to it, adding the new `S_AllowTravelToSpecialPlaces` setting. Relic boxes, house remodeling tools and achievements now use TazUO tap areas, which the supported TazUO 5.2.0 client skips. Each card keeps its regular radio or arrow button.
+**Update World.** **Realm → Forge the server → Update world** pulls the selected source and starts from the world it ships, with its newest spawns and decorations. **Preserve old accounts** is checked by default. Every account then keeps its username, password and access level, while characters, items and houses start over. The previous world is backed up first as "Before world update" in Saves. Character lists are not carried, because Memento attaches characters by serial and serials restart in every world ([details](WORLD-UPDATE-0.3.0.md)). **Pull & compile** still keeps your current world.
 
-CI installs Mono in the published Realm runtime under the app's PRoot while denying hard links as the device does. Without emulation, the reported failure reproduces. With this build, setup repairs the interrupted state, installs Mono, and compiles and runs C#. A physical Android 16 setup is the final confirmation. See [details](REALM-PACKAGES-0.2.28.md) and [instructions](UO-Memento-Mobile-0.2.28-Instructions.txt).
+**Android 16 Realm setup.** On some Android 16 devices, including a Pixel 9 Pro, **Prepare Mono compiler** failed with `Command failed (code 100)`, and every retry failed again. Android denied the hard links that Debian's package manager needs, which left package setup interrupted. The Realm runtime now emulates hard links inside PRoot, and setup finishes an interrupted package step before installing. CI reproduces the device failure with hard links denied, then repairs it and installs Mono ([details](REALM-PACKAGES-0.3.0.md)). Support log exports now include the Android version and security patch.
 
-This Mobile release also includes the optional Thor companion and imported-save repair from 0.2.23–0.2.27 below. The companion is off by default.
+**Newest Memento.** The launcher compiles the newest Memento (`d30bef6`, fork and upstream `main`). It updates older worlds to it and adds the new `S_AllowTravelToSpecialPlaces` setting. Relic boxes, house remodeling tools and achievements now use TazUO tap areas, which the supported TazUO 5.2.0 client skips. Each card keeps its regular radio or arrow button.
+
+This release also includes the optional Thor companion and imported-save repair from 0.2.23–0.2.27 below. The companion is off by default. See the [instructions](UO-Memento-Mobile-0.3.0-Instructions.txt).
 
 # UO Memento Thor 0.2.27 — Backpack and equipment controls
 

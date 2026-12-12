@@ -11,3 +11,6 @@ backend-assets/
 app/src/main/jniLibs/
 **/obj/
 **/bin/
+# Release signing keys never belong in the repository (docs/SIGNING.md).
+*.p12
+*.jks

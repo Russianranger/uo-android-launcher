@@ -1,4 +1,4 @@
-# Realm package setup on Android 16 · 0.2.28
+# Realm package setup on Android 16 · 0.3.0
 
 ## Report
 

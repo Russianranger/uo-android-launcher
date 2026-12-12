@@ -8,7 +8,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'backend'))
 from engine import Engine
 
-# The exact lines a Pixel 9 Pro (Android 16) wrote before 0.2.28.
+# The exact lines a Pixel 9 Pro (Android 16) wrote before 0.3.0.
 DENIED = ("Unpacking zlib1g-dev:arm64 (1:1.2.13.dfsg-1+deb12u1) over (1:1.2.13.dfsg-1) ...\n"
           "dpkg: error processing archive /var/cache/apt/archives/zlib1g-dev_1%3a1.2.13.dfsg-1+deb12u1_arm64.deb (--unpack):\n"
           " unable to make backup link of './usr/include/zconf.h' before installing new version: Permission denied\n"

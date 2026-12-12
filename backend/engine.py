@@ -22,6 +22,7 @@ from world_archives import SAVE_FOLDERS, extract_save_data, inspect_save_data
 from backup_catalog import backup_file, backup_files, delete_backup
 import server_settings
 import realm_sources
+import world_accounts
 
 
 class Engine:
@@ -68,7 +69,7 @@ class Engine:
                     'jobs':[dict(j) for j in self.jobs[-15:]], 'free_bytes':shutil.disk_usage(self.work).free}
 
     def submit(self, operation, args):
-        allowed = {'prepare_runtime','pull_compile','import_server_zip','compile_server','import_client_zip','prepare_dotnet','server_start',
+        allowed = {'prepare_runtime','pull_compile','update_world','import_server_zip','compile_server','import_client_zip','prepare_dotnet','server_start',
                    'server_stop','server_save','backup_world','restore_world','save_backup',
                    'delete_backup','prune_backups','settings_save','settings_undo'}
         if operation not in allowed:
@@ -115,7 +116,7 @@ class Engine:
         start = log.stat().st_size if log.is_file() else 0
         try:
             # Finish a package step that was interrupted earlier, for example when
-            # Android denied dpkg's hard links before 0.2.28. Whatever dpkg alone
+            # Android denied dpkg's hard links before 0.3.0. Whatever dpkg alone
             # cannot finish, such as a missing dependency, apt completes below.
             try: self.command(['dpkg']+keep+['--configure','-a'],log='setup.log')
             except RuntimeError: pass
@@ -145,6 +146,27 @@ class Engine:
         return str(error)
 
     def pull_compile(self, args):
+        return self._pull_source(args, None)
+
+    def update_world(self, args):
+        """Build the selected (or staged) source and start from the world it ships.
+
+        Unlike Pull & compile, the previous Saves are replaced by the updated
+        world. With preserve_accounts, the previous accounts are carried over
+        without their characters (see world_accounts). The previous world is
+        backed up first and stays restorable from the backup list."""
+        preserve = args.get('preserve_accounts', True)
+        if type(preserve) is not bool: raise ValueError('Choose whether to preserve old accounts')
+        update = {'preserve_accounts': preserve}
+        if not args.get('staged'):
+            return self._pull_source({name: args[name] for name in ('source','ref','repository') if name in args}, update)
+        self.require_stopped()
+        if not shutil.which('mcs'): raise ValueError('Prepare the Mono compiler first')
+        metadata = realm_sources.source_info(self.server_source)
+        if metadata is None: raise ValueError('Import a server ZIP or pull a server source first')
+        return self._compile_server(self.server_source, metadata, world_update=update)
+
+    def _pull_source(self, args, world_update):
         self.require_stopped()
         if not shutil.which('mcs'):
             raise ValueError('Prepare the Mono compiler first')
@@ -181,7 +203,7 @@ class Engine:
             prepared.mkdir()
             shutil.move(str(realm_sources.inspect_server(export)),prepared/'World')
             write_json(prepared/realm_sources.SOURCE_MARKER, selected)
-            result = self._compile_server(prepared, selected, activate_source=True)
+            result = self._compile_server(prepared, selected, activate_source=True, world_update=world_update)
         finally:
             archive.unlink(missing_ok=True)
             shutil.rmtree(export,ignore_errors=True)
@@ -234,22 +256,32 @@ class Engine:
         if metadata is None: raise ValueError('Import a server ZIP or pull a server source first')
         return self._compile_server(self.server_source,metadata)
 
-    def _compile_server(self, prepared, metadata, activate_source=False):
+    def _compile_server(self, prepared, metadata, activate_source=False, world_update=None):
         staging = self.work/'server-staging'
         shutil.rmtree(staging,ignore_errors=True)
         activated = False
+        accounts = None
+        backup = None
+        had_world = self.world.exists()
         try:
             source_world = realm_sources.inspect_server(prepared)
             shutil.copytree(source_world,staging)
+            if world_update is not None:
+                for name in ('Mobiles/Mobiles.bin','Items/Items.bin'):
+                    if not (staging/'Saves'/name).is_file():
+                        raise ValueError('This server source does not include a world save. Use Pull & compile to keep your current world.')
             defaults = (staging/server_settings.SETTINGS).read_text()
             settings_added = []
             if self.world.exists():
                 # Preserve all current mutable trees, including custom settings
                 # and scripts, and compile those against the new server core.
+                # A world update instead starts from the source's own Saves.
                 for name in ('Saves','Info','Data','Backups'):
                     old = self.world/name
                     if old.is_symlink() or (old.exists() and not old.is_dir()):
                         raise ValueError(name+' must be a real folder before updating the server')
+                    if name == 'Saves' and world_update is not None:
+                        continue
                     if name in ('Saves','Backups'):
                         # Missing save folders are empty too. Never resurrect
                         # the account/world defaults from another source.
@@ -262,10 +294,17 @@ class Engine:
                 settings_path = confined(staging,server_settings.SETTINGS)
                 settings, settings_added = realm_sources.add_missing_settings(settings_path.read_text(), defaults)
                 if settings_added: settings_path.write_text(settings)
+                if world_update is not None and world_update['preserve_accounts']:
+                    accounts = self.carry_accounts(staging)
             scripts = realm_sources.compile_server(staging,self.command)
-            write_json(staging/'memento-build.json',dict(metadata,built_at=time.time(),scripts_checked=scripts,settings_added=settings_added))
+            build = dict(metadata,built_at=time.time(),scripts_checked=scripts,settings_added=settings_added)
+            if world_update is not None:
+                build['world_update'] = {'updated_at':time.time(),'preserve_accounts':world_update['preserve_accounts'],
+                                         'accounts_kept':(accounts or {}).get('kept',0)}
+            write_json(staging/'memento-build.json',build)
             self.link_assets(staging)
-            if self.world.exists(): self.backup_world({'reason':'Before server update'})
+            if self.world.exists():
+                backup = self.backup_world({'reason':'Before world update' if world_update is not None else 'Before server update'})
             swap_directory(staging,self.world)
             activated = True
             if activate_source: swap_directory(prepared,self.server_source)
@@ -280,8 +319,35 @@ class Engine:
         finally:
             shutil.rmtree(staging,ignore_errors=True)
         description = metadata.get('revision','')[:12] or 'imported ZIP '+metadata['archive_sha256'][:12]
-        return {'message':'Memento compiled from '+description+'. Core and '+str(scripts)+' scripts checked; ready to start.',
-                'server_source':metadata}
+        if world_update is None:
+            return {'message':'Memento compiled from '+description+'. Core and '+str(scripts)+' scripts checked; ready to start.',
+                    'server_source':metadata}
+        if not had_world:
+            outcome = 'No previous world was installed, so there were no accounts to keep.'
+        elif not world_update['preserve_accounts']:
+            outcome = 'Accounts start fresh with the updated world.'
+        else:
+            kept = (accounts or {}).get('kept',0)
+            outcome = (str(kept)+' previous account'+('' if kept == 1 else 's')+' kept with their logins; '
+                       'characters, items and houses start fresh.')
+        message = 'World updated to '+description+'. '+outcome
+        if backup: message += ' Previous world backup: '+Path(backup['file']).name+'.'
+        return {'message':message,'server_source':metadata,'accounts':accounts}
+
+    def carry_accounts(self, staging):
+        """Merge the live world's accounts into the staged updated world."""
+        previous = confined(self.world, world_accounts.ACCOUNTS)
+        if previous.is_symlink() or (previous.exists() and not previous.is_file()):
+            raise ValueError('Saves/Accounts/accounts.xml must be a regular file before updating the world')
+        if not previous.is_file():
+            return {'kept':0,'kept_names':[],'accounts':0}
+        updated = confined(staging, world_accounts.ACCOUNTS)
+        if updated.is_symlink() or (updated.exists() and not updated.is_file()):
+            raise ValueError('The updated world has an unsupported accounts file')
+        data, summary = world_accounts.merge(previous.read_bytes(), updated.read_bytes() if updated.is_file() else None)
+        updated.parent.mkdir(parents=True, exist_ok=True)
+        updated.write_bytes(data)
+        return summary
 
     def link_assets(self, world=None):
         world = self.world if world is None else Path(world)

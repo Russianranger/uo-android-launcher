@@ -1,4 +1,5 @@
-"""Qualify real offline source compilation and a retained fork-to-upstream world.
+"""Qualify real offline source compilation, a retained fork-to-upstream world and
+Update World with preserved accounts on the upstream world that Memento ships.
 
 Run after installing mono-devel:
     python3 tests/verify_realm_sources_compile.py <fork-checkout> <upstream-checkout>
@@ -13,6 +14,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import xml.etree.ElementTree as ET
 import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'backend'))
@@ -39,6 +41,20 @@ def tree_digest(root):
     root = Path(root)
     return {str(path.relative_to(root)):file_digest(path)
             for path in sorted(root.rglob('*')) if path.is_file()}
+
+
+def mobile_serials(index, limit=64):
+    """Serials in a RunUO Mobiles.idx: an int32 count, then 20-byte entries
+    (int32 type, int32 serial, int64 position, int32 length), little-endian."""
+    data = Path(index).read_bytes()
+    count = int.from_bytes(data[:4], 'little')
+    check(len(data) == 4+20*count, 'Unexpected Mobiles.idx layout')
+    return [int.from_bytes(data[8+20*i:12+20*i], 'little', signed=True) for i in range(min(count, limit))]
+
+
+def account_rows(path):
+    return {item.findtext('username'): (item.findtext('newCryptPassword'), [int(c.text) for c in item.iter('char')])
+            for item in ET.parse(path).getroot().iter('account')}
 
 
 def archive_checkout(checkout, expected, target, invalid_script=False):
@@ -180,6 +196,44 @@ def qualify(fork, upstream):
             check(len(engine.compiler_calls)==8, 'Expected three builds and two save compatibility checks')
             check(all('-d:MONO' in args for args in engine.compiler_calls), 'Mono defines were omitted')
             print('Verified real game-script compilation failure preserved the installed core and world.')
+
+            # Update World: start from the world shipped with upstream and carry
+            # the previous accounts. Give the player's character a serial that
+            # names a real mobile in the updated world; it must not follow.
+            staged = engine.work/'incoming/world-update.zip'
+            archive_checkout(upstream,UPSTREAM_REVISION,staged)
+            engine.import_server_zip({'file':staged.name})
+            shipped = engine.server_source/'World/Saves'
+            npc = next(serial for serial in mobile_serials(shipped/'Mobiles/Mobiles.idx') if serial > 1)
+            previous_accounts = engine.world/'Saves/Accounts/accounts.xml'
+            previous_accounts.write_text(
+                '<?xml version="1.0" encoding="utf-8" standalone="yes"?>\n<accounts count="2">'
+                '<account><username>Admin</username><newCryptPassword>11-22-33</newCryptPassword><accessLevel>Owner</accessLevel>'
+                '<chars><char index="0">1</char></chars></account>'
+                '<account><username>AndroidPlayer</username><newCryptPassword>44-55-66</newCryptPassword><accessLevel>Player</accessLevel>'
+                '<chars><char index="0">'+str(npc)+'</char></chars></account></accounts>\n')
+            engine.expected_live = engine.capture_live()
+            exports_before = set((engine.work/'exports').glob('*.zip'))
+            result = engine.update_world({'staged':True})
+            check('2 previous accounts kept' in result['message'], 'Unexpected Update World result: '+result['message'])
+            checked_build(engine,[])
+            live = tree_digest(engine.world/'Saves'); source = tree_digest(shipped)
+            for tree in (live, source): tree.pop('Accounts/accounts.xml', None)
+            check(live == source and len(live) > 10, 'Update World did not install the shipped world save')
+            merged = account_rows(engine.world/'Saves/Accounts/accounts.xml')
+            check(merged == {'Admin':('11-22-33',[1]), 'AndroidPlayer':('44-55-66',[])},
+                  'Unexpected merged accounts: '+str(merged))
+            values = {field['name']:field['value'] for field in
+                      server_settings.read(engine.world,engine.work/'backups/settings-last-change.json')[0]['fields']}
+            check(values['S_ServerName']=='Retained Android "Realm"', 'Update World replaced the Realm settings')
+            check(custom.read_bytes()==custom_bytes, 'Update World lost custom scripts')
+            created = set((engine.work/'exports').glob('*.zip')) - exports_before
+            check(len(created) == 1, 'Update World must back up the previous world')
+            with zipfile.ZipFile(created.pop()) as archive:
+                check(str(npc).encode() in archive.read('Saves/Accounts/accounts.xml'), 'Backup lost the previous accounts')
+            check(len(engine.compiler_calls)==10, 'Update World must compile the core and every script once')
+            print('Verified Update World on the shipped upstream world: '+str(len(live))+' save files, '
+                  'accounts kept and character serial '+str(npc)+' (a mobile in the new world) not attached.')
         except BaseException:
             log = engine.work/'logs/build.log'
             if log.is_file(): print(log.read_text(errors='replace'),file=sys.stderr)

@@ -238,8 +238,6 @@ jobs:
     needs: [audio-bridge, presentation-bridge, graphics-diagnostics]
     runs-on: ubuntu-latest
     timeout-minutes: 25
-    env:
-      MEMENTO_PREVIEW_KEYSTORE: ${{ github.workspace }}/runtime-work/signing/preview.keystore
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -278,50 +276,43 @@ jobs:
         run: |
           bash scripts/build-presentation.sh android
           python3 scripts/package-bridges.py
-      - uses: actions/cache@v4
-        id: signing
-        if: github.ref == 'refs/heads/main'
-        with:
-          path: runtime-work/signing/preview.keystore
-          key: memento-recovery-signing-v1
-      - name: Check whether recovery signing has an existing anchor
-        id: anchor
+      - name: Prepare the permanent release key
+        id: release-key
         if: github.ref == 'refs/heads/main'
         env:
-          GH_TOKEN: ${{ github.token }}
+          MEMENTO_RELEASE_KEYSTORE_BASE64: ${{ secrets.MEMENTO_RELEASE_KEYSTORE_BASE64 }}
+          MEMENTO_RELEASE_KEYSTORE_PASSWORD: ${{ secrets.MEMENTO_RELEASE_KEYSTORE_PASSWORD }}
         run: |
-          status=$(curl -sS --retry 3 -H "Authorization: Bearer $GH_TOKEN" -o runtime-work/recovery-release.json -w '%{http_code}' https://api.github.com/repos/Russianranger/uo-android-launcher/releases/tags/v0.1.1)
-          case "$status" in
-            200) echo 'exists=true' >> "$GITHUB_OUTPUT" ;;
-            404) echo 'exists=false' >> "$GITHUB_OUTPUT" ;;
-            *) echo "Cannot verify existing release: HTTP $status" >&2; exit 1 ;;
-          esac
-      - name: Prepare the explicit recovery preview key
-        env:
-          GH_TOKEN: ${{ github.token }}
-          MEMENTO_SIGNING_KEYSTORE_BASE64: ${{ secrets.MEMENTO_SIGNING_KEYSTORE_BASE64 }}
-          RECOVERY_RELEASE_EXISTS: ${{ steps.anchor.outputs.exists }}
-        run: |
-          mkdir -p "$(dirname "$MEMENTO_PREVIEW_KEYSTORE")"
-          if [ -n "$MEMENTO_SIGNING_KEYSTORE_BASE64" ]; then
-            printf '%s' "$MEMENTO_SIGNING_KEYSTORE_BASE64" | base64 --decode > "$MEMENTO_PREVIEW_KEYSTORE"
-          elif [ ! -f "$MEMENTO_PREVIEW_KEYSTORE" ]; then
-            if [ "$RECOVERY_RELEASE_EXISTS" = true ]; then
-              echo 'Recovery signing key is unavailable; restore it before publishing another update.' >&2
-              exit 1
-            fi
-            keytool -genkeypair -keystore "$MEMENTO_PREVIEW_KEYSTORE" -storetype JKS -alias androiddebugkey -storepass android -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname 'CN=UO Memento Recovery Preview'
+          # Releases are signed only with the permanent key in docs/SIGNING.md.
+          # CI never generates, caches or replaces it.
+          if [ -z "$MEMENTO_RELEASE_KEYSTORE_BASE64" ] || [ -z "$MEMENTO_RELEASE_KEYSTORE_PASSWORD" ]; then
+            echo '::error::Add the MEMENTO_RELEASE_KEYSTORE_BASE64 and MEMENTO_RELEASE_KEYSTORE_PASSWORD repository secrets (docs/SIGNING.md), then re-run this workflow.'
+            exit 1
           fi
-          chmod 600 "$MEMENTO_PREVIEW_KEYSTORE"
+          mkdir -p runtime-work/signing
+          printf '%s' "$MEMENTO_RELEASE_KEYSTORE_BASE64" | tr -d ' \r\n' | base64 --decode > runtime-work/signing/release.p12
+          chmod 600 runtime-work/signing/release.p12
+          keytool -list -v -storetype PKCS12 -keystore runtime-work/signing/release.p12 -storepass:env MEMENTO_RELEASE_KEYSTORE_PASSWORD -alias memento-mobile > runtime-work/signing/key.txt
+          actual=$(sed -n 's/^[[:space:]]*SHA256: //p' runtime-work/signing/key.txt | tr -d ':' | tr 'A-F' 'a-f')
+          expected=$(tr -d '[:space:]' < signing/release-certificate.sha256)
+          if [ "$actual" != "$expected" ]; then
+            echo "::error::The release key in the secrets ($actual) is not the permanent key pinned in signing/release-certificate.sha256."
+            exit 1
+          fi
+          echo "keystore=$PWD/runtime-work/signing/release.p12" >> "$GITHUB_OUTPUT"
       - run: gradle --no-daemon :app:assembleDebug :app:lintDebug
+        env:
+          # Main signs with the permanent key; branches use a throwaway debug key.
+          MEMENTO_RELEASE_KEYSTORE: ${{ steps.release-key.outputs.keystore }}
+          MEMENTO_RELEASE_KEYSTORE_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.MEMENTO_RELEASE_KEYSTORE_PASSWORD || '' }}
       - name: Verify deployed client imports from the built APK
         run: bash scripts/check-client-assets.sh
-      - name: Verify recovery identity and signature
+      - name: Verify app identity and packaged runtime
         run: |
           signer="$ANDROID_HOME/build-tools/35.0.0/apksigner"
           "$signer" verify --print-certs app/build/outputs/apk/debug/app-debug.apk > runtime-work/update-cert.txt
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging app/build/outputs/apk/debug/app-debug.apk > runtime-work/badging.txt
-          grep -q "package: name='io.github.russianranger.uomemento.recovery'" runtime-work/badging.txt
+          grep -q "package: name='io.github.russianranger.uomemento.mobile'" runtime-work/badging.txt
           grep -q "application-label:'UO Memento Mobile'" runtime-work/badging.txt
           unzip -l app/build/outputs/apk/debug/app-debug.apk > runtime-work/apk-files.txt
           unzip -p app/build/outputs/apk/debug/app-debug.apk lib/arm64-v8a/libtrasc-presentation.so > runtime-work/packaged-presentation.so
@@ -334,29 +325,25 @@ jobs:
           grep -q assets/server_settings.py runtime-work/apk-files.txt
           grep -q assets/backup_catalog.py runtime-work/apk-files.txt
           grep -q assets/realm_sources.py runtime-work/apk-files.txt
+          grep -q assets/world_accounts.py runtime-work/apk-files.txt
           grep -q assets/ui/setup-session.js runtime-work/apk-files.txt
           for tab in realm client saves journal; do
             grep -q "assets/ui/background-$tab.png" runtime-work/apk-files.txt
           done
-          grep -q "versionCode='44'" runtime-work/badging.txt
+          grep -q "versionCode='45'" runtime-work/badging.txt
       - name: Identify branch APK update compatibility
         if: github.ref != 'refs/heads/main'
         run: |
-          if grep -Fxq "Signer #1 certificate SHA-256 digest: ec09f0099a821f2fac4e2fdcba9d79a1d02add9e195b607f7e8410997e70047d" runtime-work/update-cert.txt; then
-            echo 'Certificate matches the published UO Memento Mobile 0.2.22 APK.'
+          if grep -Fxq "Signer #1 certificate SHA-256 digest: $(tr -d '[:space:]' < signing/release-certificate.sha256)" runtime-work/update-cert.txt; then
+            echo 'Certificate matches the permanent UO Memento Mobile release key.'
           else
-            echo '::warning::This CI debug APK cannot update 0.2.22. Keep the existing installation. Use the separately signed Thor build for side-by-side testing.'
+            echo '::warning::This branch APK uses a throwaway debug key. It cannot update the released app; only main releases carry the permanent key.'
           fi
-      - name: Keep the recovery certificate stable after its first release
-        if: github.ref == 'refs/heads/main' && steps.anchor.outputs.exists == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Require the permanent release certificate
+        if: github.ref == 'refs/heads/main'
         run: |
-          gh release download v0.1.1 --pattern UO-Memento-0.1.1-Recovery.apk --dir runtime-work/anchor
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs runtime-work/anchor/UO-Memento-0.1.1-Recovery.apk > runtime-work/previous-cert.txt
-          previous=$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' runtime-work/previous-cert.txt)
-          update=$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' runtime-work/update-cert.txt)
-          test -n "$previous" && test "$previous" = "$update"
+          test "$(grep -c '^Signer #' runtime-work/update-cert.txt)" -eq 1
+          grep -Fx "Signer #1 certificate SHA-256 digest: $(tr -d '[:space:]' < signing/release-certificate.sha256)" runtime-work/update-cert.txt
       - uses: actions/upload-artifact@v4
         with:
           name: uo-memento-apk
@@ -389,16 +376,16 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          mv dist/app/build/outputs/apk/debug/app-debug.apk dist/UO-Memento-Mobile-0.2.28.apk
+          mv dist/app/build/outputs/apk/debug/app-debug.apk dist/UO-Memento-Mobile-0.3.0.apk
           mv dist/runtime-work/downloads/runtime-bridges.zip dist/runtime-bridges.zip
           curl -fL --retry 3 https://github.com/Russianranger/uo-android-launcher/releases/download/v0.1.0/runtime-corresponding-sources.tar.gz -o dist/runtime-corresponding-sources.tar.gz
           echo '492043660b1370e1910c8b8ca2b93be1f637f4929034f575591f14e67e015243  dist/runtime-corresponding-sources.tar.gz' | sha256sum --check
           cp scripts/recover-preview.py dist/recover-preview.py
-          cp docs/UO-Memento-Mobile-0.2.28-Instructions.txt dist/
-          git archive --format=zip --output=dist/UO-Memento-Mobile-0.2.28-source.zip HEAD
-          (cd dist && sha256sum UO-Memento-Mobile-0.2.28.apk UO-Memento-Mobile-0.2.28-source.zip UO-Memento-Mobile-0.2.28-Instructions.txt runtime-bridges.zip runtime-corresponding-sources.tar.gz client-runtime-arm64.tar.gz client-runtime-manifest.json wine-arm64ec-source.tar.gz fex-2510-source-with-submodules.tar.gz recover-preview.py) > dist/SHA256SUMS.txt
-          if ! gh release view v0.2.28 >/dev/null 2>&1; then
-            gh release create v0.2.28 --target "$GITHUB_SHA" --draft --prerelease=false --title 'UO Memento Mobile 0.2.28 — Android 16 Realm setup fix and Thor companion' --notes-file docs/RELEASE-NOTES.md
+          cp docs/UO-Memento-Mobile-0.3.0-Instructions.txt dist/
+          git archive --format=zip --output=dist/UO-Memento-Mobile-0.3.0-source.zip HEAD
+          (cd dist && sha256sum UO-Memento-Mobile-0.3.0.apk UO-Memento-Mobile-0.3.0-source.zip UO-Memento-Mobile-0.3.0-Instructions.txt runtime-bridges.zip runtime-corresponding-sources.tar.gz client-runtime-arm64.tar.gz client-runtime-manifest.json wine-arm64ec-source.tar.gz fex-2510-source-with-submodules.tar.gz recover-preview.py) > dist/SHA256SUMS.txt
+          if ! gh release view v0.3.0 >/dev/null 2>&1; then
+            gh release create v0.3.0 --target "$GITHUB_SHA" --draft --prerelease=false --title 'UO Memento Mobile 0.3.0 — New app identity, Update World and Android 16 setup fix' --notes-file docs/RELEASE-NOTES.md
           fi
-          gh release upload v0.2.28 dist/UO-Memento-Mobile-0.2.28.apk dist/UO-Memento-Mobile-0.2.28-source.zip dist/UO-Memento-Mobile-0.2.28-Instructions.txt dist/runtime-bridges.zip dist/runtime-corresponding-sources.tar.gz dist/SHA256SUMS.txt dist/recover-preview.py dist/client-runtime-arm64.tar.gz dist/client-runtime-manifest.json dist/wine-arm64ec-source.tar.gz dist/fex-2510-source-with-submodules.tar.gz --clobber
-          gh release edit v0.2.28 --target "$GITHUB_SHA" --draft=false --prerelease=false --latest
+          gh release upload v0.3.0 dist/UO-Memento-Mobile-0.3.0.apk dist/UO-Memento-Mobile-0.3.0-source.zip dist/UO-Memento-Mobile-0.3.0-Instructions.txt dist/runtime-bridges.zip dist/runtime-corresponding-sources.tar.gz dist/SHA256SUMS.txt dist/recover-preview.py dist/client-runtime-arm64.tar.gz dist/client-runtime-manifest.json dist/wine-arm64ec-source.tar.gz dist/fex-2510-source-with-submodules.tar.gz --clobber
+          gh release edit v0.3.0 --target "$GITHUB_SHA" --draft=false --prerelease=false --latest

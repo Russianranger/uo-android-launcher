@@ -1,12 +1,14 @@
 # UO Memento Mobile
 
-## Official release 0.2.28
+## Official release 0.3.0
 
-[Download the APK](https://github.com/Russianranger/uo-android-launcher/releases/download/v0.2.28/UO-Memento-Mobile-0.2.28.apk) · [Release and checksums](https://github.com/Russianranger/uo-android-launcher/releases/tag/v0.2.28)
+[Download the APK](https://github.com/Russianranger/uo-android-launcher/releases/download/v0.3.0/UO-Memento-Mobile-0.3.0.apk) · [Release and checksums](https://github.com/Russianranger/uo-android-launcher/releases/tag/v0.3.0) · [Instructions](docs/UO-Memento-Mobile-0.3.0-Instructions.txt)
 
-**Realm setup on Android 16:** some devices, including a Pixel 9 Pro, deny apps the hard links that Debian's package manager uses. **Prepare Mono compiler** stopped with code 100 and could not recover. The Realm runtime now emulates hard links inside PRoot, and setup repairs an interrupted package step first. Install over 0.2.22 and tap **Prepare Mono compiler** again; no data clearing is needed. See [instructions](docs/UO-Memento-Mobile-0.2.28-Instructions.txt) and [cause, change and qualification](docs/REALM-PACKAGES-0.2.28.md).
+**New app identity.** 0.2.22's signing key was lost, so 0.3.0 installs as a new app (`io.github.russianranger.uomemento.mobile`) next to the old one. From now on it is signed with a permanent key ([signing](docs/SIGNING.md)). Move your world with **Saves → Save & export** in the old app, or everything with a complete session backup, then import it in the new app.
 
-The launcher compiles and updates worlds to the newest Memento (`d30bef6`). Older saves receive the new travel setting automatically. New card gumps keep regular buttons for the supported TazUO 5.2.0 client. This release also contains the optional Thor companion below, which is off by default.
+**Update World.** **Realm → Forge the server → Update world** starts from the world the selected source ships. **Preserve old accounts** is checked by default and keeps every login; characters, items and houses start over. The previous world is backed up first. **Pull & compile** still keeps your current world ([details](docs/WORLD-UPDATE-0.3.0.md)).
+
+**Android 16 setup fix.** **Prepare Mono compiler** no longer fails on devices that deny apps hard links, and it repairs an interrupted package step ([cause and qualification](docs/REALM-PACKAGES-0.3.0.md)). The launcher builds the newest Memento (`d30bef6`). This release also contains the optional Thor companion below, which is off by default.
 
 ## Thor companion test · 0.2.27
 

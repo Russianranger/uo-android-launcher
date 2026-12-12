@@ -1,0 +1,57 @@
+UO Memento Mobile 0.3.0 · New app, Update World and Android 16 setup fix
+
+A new app
+
+The signing key of UO Memento Mobile 0.2.22 was lost, so Android cannot
+update it. 0.3.0 is a new app that installs next to the old one. From now on
+it is signed with a permanent key, and later versions install over it.
+
+Moving your world from the old app
+
+1. In the old app, save and close the session.
+2. To move only your world: Saves, Save & export. To move everything
+   (runtimes, client, settings and world): Journal, Back up & export
+   complete session. Keep the ZIP somewhere safe.
+3. Close the old app. Both apps use the same local ports, so run only one at
+   a time.
+4. In the new app, a complete session restores right away: Journal, Import &
+   preview session ZIP. For a world ZIP, first finish Realm setup (runtime,
+   Mono, Pull & compile) and import your client, then use Saves, Import &
+   preview a ZIP.
+5. When the new app plays your world, uninstall the old app.
+
+A fresh installation needs none of this. Follow Realm setup as usual.
+
+Update world
+
+Realm, Forge the server: Pull & compile updates Memento and keeps your current
+world. Update world pulls the selected source and starts from the world it
+ships, with its newest spawns and decorations. With Preserve old accounts
+checked (the default), every account keeps its username, password and access
+level. Characters, items and houses start over in the updated world. Your
+previous world is backed up first: Saves, Your backups, "Before world update".
+Restore that backup to return to it.
+
+If Prepare Mono compiler failed before
+
+Some Android 16 devices denied the hard links that Debian's package manager
+uses, which stopped Prepare Mono compiler with code 100. The realm runtime now
+emulates those links, and setup first finishes an interrupted package step.
+Tap Prepare Mono compiler. Allow several minutes and at least 400 MB of free
+space. If it still fails, open Journal, export support logs and send the ZIP.
+The export now includes the Android version and security patch.
+
+Newest Memento
+
+Pull and compile works with the newest Memento source (d30bef6 on both the
+upstream and fork main branches). An existing world receives the new
+S_AllowTravelToSpecialPlaces setting automatically, with its default of false.
+Relic boxes, house remodeling tools and achievements now use card layouts.
+TazUO 5.2.0 cannot tap a card's body yet, so tap the small radio or arrow
+button on each card.
+
+Thor companion
+
+This release includes the optional Thor second-screen companion from the Thor
+test builds. It is off by default and needs a second display. See the 0.2.25
+and 0.2.27 instructions for its controls.

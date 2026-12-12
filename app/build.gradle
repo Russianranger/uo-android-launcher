@@ -6,17 +6,31 @@ android {
     buildFeatures { buildConfig true }
     compileSdk 35
     defaultConfig {
-        // Separate identity preserves the original installation after its CI key was lost.
-        applicationId (thorTrial ? 'io.github.russianranger.uomemento.thor' : 'io.github.russianranger.uomemento.recovery')
+        // 0.3.0 moved Mobile to a new identity signed only with the permanent
+        // release key (docs/SIGNING.md). The earlier .uomemento and .recovery
+        // identities lost keys that lived only in CI and cannot be updated.
+        applicationId (thorTrial ? 'io.github.russianranger.uomemento.thor' : 'io.github.russianranger.uomemento.mobile')
         manifestPlaceholders = [launcherLabel: thorTrial ? 'UO Memento Thor' : 'UO Memento Mobile']
         minSdk 26
         targetSdk 35
-        versionCode 44
-        versionName '0.2.28'
+        versionCode 45
+        versionName '0.3.0'
         ndk { abiFilters 'arm64-v8a' }
     }
     buildTypes { release { minifyEnabled false } }
-    if (System.getenv('MEMENTO_PREVIEW_KEYSTORE')) {
+    def releaseKeystore = System.getenv('MEMENTO_RELEASE_KEYSTORE')?.trim()
+    if (releaseKeystore) {
+        // Official releases: the permanent PKCS12 key, never generated or cached by CI.
+        def releasePassword = System.getenv('MEMENTO_RELEASE_KEYSTORE_PASSWORD')
+        if (!releasePassword) throw new GradleException('MEMENTO_RELEASE_KEYSTORE_PASSWORD is required with MEMENTO_RELEASE_KEYSTORE')
+        signingConfigs.debug {
+            storeFile file(releaseKeystore)
+            storeType 'pkcs12'
+            storePassword releasePassword
+            keyAlias(System.getenv('MEMENTO_RELEASE_KEY_ALIAS') ?: 'memento-mobile')
+            keyPassword releasePassword
+        }
+    } else if (System.getenv('MEMENTO_PREVIEW_KEYSTORE')) {
         signingConfigs.debug {
             storeFile file(System.getenv('MEMENTO_PREVIEW_KEYSTORE'))
             storePassword 'android'

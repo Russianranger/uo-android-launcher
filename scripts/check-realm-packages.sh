@@ -2,7 +2,7 @@
 # Qualify Realm package setup where Android denies app hard links (reported on a
 # Pixel 9 Pro running Android 16). The published runtime-v1 rootfs runs under the
 # app's pinned PRoot while link(2)/linkat(2) fail with EACCES, as SELinux does:
-#   1. control: the pre-0.2.28 command line must reproduce the device's dpkg
+#   1. control: the pre-0.3.0 command line must reproduce the device's dpkg
 #      failure and leave dpkg interrupted, like the reported installation;
 #   2. fix: the app's exact Realm command must repair that state and install
 #      Mono through the real engine.prepare_runtime; Mono must compile and run C#;
@@ -77,7 +77,7 @@ run_realm() { # log entry...
   "$root/link-denied" "${argv[@]}" >"$log" 2>&1
 }
 
-echo '== 1. Control: the pre-0.2.28 command line reproduces the device failure'
+echo '== 1. Control: the pre-0.3.0 command line reproduces the device failure'
 mapfile -t current < <(realm /bin/sh -c 'export DEBIAN_FRONTEND=noninteractive; apt-get update && apt-get install -y mono-devel libgdiplus zlib1g git ca-certificates')
 test "${#current[@]}" -gt 20
 previous=()
