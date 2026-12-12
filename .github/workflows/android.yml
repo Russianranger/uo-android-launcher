@@ -341,8 +341,11 @@ jobs:
       - name: Require the permanent release certificate
         if: github.ref == 'refs/heads/main'
         run: |
-          test "$(grep -c '^Signer #' runtime-work/update-cert.txt)" -eq 1
-          grep -Fx "Signer #1 certificate SHA-256 digest: $(tr -d '[:space:]' < signing/release-certificate.sha256)" runtime-work/update-cert.txt
+          # apksigner prints DN, SHA-256, SHA-1 and MD5 lines per signer: exactly
+          # one signer, and it must be the permanent release key.
+          digests=$(sed -n 's/^Signer #[0-9]* certificate SHA-256 digest: //p' runtime-work/update-cert.txt)
+          echo "APK signer certificate SHA-256: $digests"
+          test "$digests" = "$(tr -d '[:space:]' < signing/release-certificate.sha256)"
       - uses: actions/upload-artifact@v4
         with:
           name: uo-memento-apk

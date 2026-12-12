@@ -56,11 +56,24 @@ const settingsFixture=JSON.parse(require('child_process').execFileSync('python3'
  await page.locator('#realm-setup > summary').click();
  if(await page.locator('#source-kind').inputValue()!=='upstream'||await page.locator('#custom-source').isVisible())throw Error('Upstream must be the default source');
  if(!await page.locator('[data-action="compile_server"]').isDisabled())throw Error('Compilation is enabled without staged server source');
+ if(!await page.locator('#preserve-accounts').isChecked())throw Error('Preserve old accounts must default on');
  await page.locator('[data-action="pull_compile"]').click();
- await page.waitForFunction(()=>window.calls.some(call=>call.op==='pull_compile'&&call.args.source==='upstream'&&call.args.ref==='main'&&!Object.hasOwn(call.args,'repository')));
+ await page.waitForFunction(()=>window.calls.some(call=>call.op==='pull_compile'&&call.args.source==='upstream'&&call.args.ref==='main'&&call.args.preserve_accounts===true&&!Object.hasOwn(call.args,'repository')));
  await page.locator('#source-kind').selectOption('fork');await page.locator('#source-ref').fill('my-tag');
  await page.locator('[data-action="pull_compile"]').click();
  await page.waitForFunction(()=>window.calls.some(call=>call.op==='pull_compile'&&call.args.source==='fork'&&call.args.ref==='my-tag'&&!Object.hasOwn(call.args,'repository')));
+ // Unchecking Preserve old accounts starts over in the release's world, so it must be confirmed.
+ await page.locator('#preserve-accounts').uncheck();
+ const pullsBeforeDismiss=await page.evaluate(()=>window.calls.filter(call=>call.op==='pull_compile').length);
+ page.once('dialog',dialog=>dialog.dismiss());
+ await page.locator('[data-action="pull_compile"]').click();
+ await page.waitForTimeout(300);
+ if(await page.evaluate(()=>window.calls.filter(call=>call.op==='pull_compile').length)!==pullsBeforeDismiss)throw Error('Starting over ran without confirmation');
+ let startOverText='';page.once('dialog',dialog=>{startOverText=dialog.message();dialog.accept();});
+ await page.locator('[data-action="pull_compile"]').click();
+ await page.waitForFunction(()=>window.calls.some(call=>call.op==='pull_compile'&&call.args.preserve_accounts===false));
+ if(!startOverText.includes('characters, items and houses will not carry over'))throw Error('The start-over confirmation must say what does not carry over');
+ await page.locator('#preserve-accounts').check();
  await page.locator('#source-kind').selectOption('custom');
  if(!await page.locator('#custom-source').isVisible())throw Error('Custom repository input is hidden');
  await page.locator('#source-repository').fill('http://github.com/example/server');
@@ -84,7 +97,7 @@ const settingsFixture=JSON.parse(require('child_process').execFileSync('python3'
  await page.waitForFunction(()=>document.getElementById('offline-source-status').textContent.includes('offline-server.zip'));
  if(await page.evaluate(()=>window.calls.some(call=>call.op==='compile_server'||call.op==='pull_compile')))throw Error('Offline import compiled or downloaded without the separate step');
  await page.locator('[data-action="compile_server"]').click();
- await page.waitForFunction(()=>window.calls.some(call=>call.op==='compile_server'&&Object.keys(call.args).length===0));
+ await page.waitForFunction(()=>window.calls.some(call=>call.op==='compile_server'&&call.args.preserve_accounts===true&&Object.keys(call.args).length===1));
  if(!await page.locator('#build-info').textContent().then(text=>text.includes('916d1ec66637')))throw Error('Source controls lost the installed build report');
  await page.locator('#realm-setup > summary').click();
  fs.mkdirSync('ui-reports',{recursive:true});
