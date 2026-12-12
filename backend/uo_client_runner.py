@@ -26,6 +26,8 @@ SESSION=Path('/session')
 PREFIX=Path('/prefix')
 CLIENT=Path('/client')
 LOGS=Path('/logs')
+# The client backend folder (/opt/uo-client), with the helpers ClientRuntimeAssets deploys.
+ROOT=Path(__file__).parent
 WINE=['/opt/wine/bin/wine']
 WINESERVER=['/opt/wine/bin/wineserver']
 RUNTIME_ID='fex-arm64ec-1'
@@ -77,7 +79,7 @@ class Supervisor:
         self.children=[]
         self.threads=[]
         self.started=time.monotonic()
-        self.root=Path(__file__).parent
+        self.root=ROOT
         self.status={'runtime_backend':RUNTIME_ID,'phase':'starting','display_ready':False,'client_started':False,
                      'attempt_started_utc':time.strftime('%Y-%m-%dT%H:%M:%SZ',time.gmtime()),
                      'resolution':request['resolution'],'display_target_fps':request['display_fps']}
@@ -87,6 +89,14 @@ class Supervisor:
                       WINEDEBUG='-all,err+all',WINEDLLOVERRIDES='winemenubuilder,mshtml=;mscoree=b',
                       LD_LIBRARY_PATH=str(self.root),
                       DOTNET_ROOT='E:\\',DOTNET_ROOT_X64='E:\\',DOTNET_ROOT_X86='E:\\',DOTNET_MULTILEVEL_LOOKUP='0')
+        # Android denies apps "execmod", which Wine needs to make its PE code
+        # executable; this fallback moves that code to anonymous memory. See
+        # native/execmod/memento-execmod.c. It goes first so anything preloaded
+        # after it (CI's model of the rule) sits between it and the kernel.
+        fallback=self.root/'libmemento-execmod.so'
+        self.status['execmod_fallback']=fallback.is_file()
+        if fallback.is_file():
+            self.env['LD_PRELOAD']=' '.join(filter(None,(str(fallback),self.env.get('LD_PRELOAD',''))))
         # FEX handles x86 Windows code; Wine and its Unix libraries run natively.
         # Do not inherit Box64 tuning, JIT policy or translator experiments.
         for key in list(self.env):

@@ -42,6 +42,8 @@ sudo cat /sys/kernel/security/apparmor/profiles | grep -qx 'memento-client-links
 python3 scripts/fetch-stable-fex.py
 docker import runtime-work/fex/release/client-runtime-arm64.tar.gz memento-fex:1 >/dev/null
 
+mkdir -p "$root/source"
+cp native/execmod/memento-execmod.c tests/execmod-model.c "$root/source/"
 # PRoot from the app's pinned sources and patches, built against the runtime's libc,
 # and the runtime extracted as the guest root (the app extracts the same archive).
 pin="$(sed -n 's/.*checkout \([0-9a-f]\{40\}\).*/\1/p' scripts/build-proot.sh | head -n 1)"
@@ -62,7 +64,10 @@ docker run --name memento-client-links-build -v "$root:/check" -v "$repo/runtime
   # PRoot binds /dev, /proc and /sys over the guest, as in the app.
   tar -xzf /runtime/client-runtime-arm64.tar.gz -C /check/app/root --numeric-owner --exclude="dev/*" --exclude="./dev/*"
   printf "127.0.0.1 localhost\n::1 localhost\n" >/check/app/root/etc/hosts
-  test -x /check/app/root/usr/bin/Xtigervnc && test -x /check/app/root/usr/bin/xauth && test -x /check/app/root/usr/bin/python3'
+  test -x /check/app/root/usr/bin/Xtigervnc && test -x /check/app/root/usr/bin/xauth && test -x /check/app/root/usr/bin/python3
+  # The execmod fallback the app deploys, and the CI model of the Android execmod denial.
+  cc -std=gnu11 -O2 -Wall -Wextra -Werror -shared -fPIC /check/source/memento-execmod.c -ldl -o /check/app/client-backend/libmemento-execmod.so
+  cc -std=gnu11 -O2 -Wall -Wextra -Werror -shared -fPIC /check/source/execmod-model.c -ldl -o /check/app/client-backend/libexecmod-model.so'
 # The build image keeps talloc for the test container; the rootfs is otherwise unchanged.
 docker commit memento-client-links-build memento-client-links:1 >/dev/null
 docker rm memento-client-links-build >/dev/null
@@ -73,7 +78,7 @@ cp tests/client-links-probe.py "$root/app/client-backend/client_links_probe.py"
 cp tests/run-client-links.sh "$root/run-client-links.sh"
 
 # Exact app command lines with probe entries. The 0.3.0 control drops only link emulation.
-for step in xauth hard-links x-lock display; do
+for step in xauth hard-links x-lock display prefix prefix-0.3.1; do
   bash scripts/check-client-command.sh --print /check/proot/src/proot /check/app/root /check/app/client /check/app/dotnet /check/app/prefix \
     /check/app/session /check/app/logs /check/app/client-backend /check/app/tmp \
     -- /usr/bin/python3 /opt/uo-client/client_links_probe.py "$step" >"$root/commands/current-$step.args"

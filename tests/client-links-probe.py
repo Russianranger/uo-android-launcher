@@ -6,6 +6,11 @@ Steps (one per guest launch):
   x-lock      Xtigervnc with the 0.3.0 flags, which make its display lock with link(2)
   display     the 0.3.1 display start: written cookie, Xtigervnc -nolock, and an
               authenticated X client (a client without the cookie must be refused)
+  prefix      the runner's Wine prefix setup (wineboot, cmd, server stop) under
+              libexecmod-model.so, the CI model of Android's execmod denial, with
+              the deployed execmod fallback in front of it (0.3.2)
+  prefix-0.3.1  the same without the fallback, as 0.3.1 ran on the Pixel 9 Pro
+After a prefix step, every emulated hard link (.l2s. chain) must resolve.
 """
 import os
 from pathlib import Path
@@ -53,28 +58,36 @@ def connects(authority):
     return subprocess.run([sys.executable,'-c',CONNECT],env=environment,stderr=subprocess.DEVNULL,timeout=60).returncode==0
 
 
-def serve(command,marker):
+def start_display(command):
     runner.write_xauthority(SESSION/'Xauthority','8',secrets.token_bytes(16))
     (SESSION/'empty-authority').write_bytes(b'')
     with open('/logs/client-links-xtigervnc.log','w') as log:
         server=subprocess.Popen(command,stdout=log,stderr=subprocess.STDOUT)
+    for _ in range(300):
+        if server.poll() is not None:
+            print(Path('/logs/client-links-xtigervnc.log').read_text()[-3000:])
+            print('Xtigervnc exited with',server.returncode);return None
+        if (SESSION/'display.sock').exists() and Path('/tmp/.X11-unix/X8').exists():return server
+        time.sleep(.1)
+    stop(server);print('Xtigervnc did not become ready');return None
+
+
+def stop(server):
+    server.terminate()
+    try:server.wait(timeout=30)
+    except subprocess.TimeoutExpired:server.kill();server.wait()
+
+
+def serve(command,marker):
+    server=start_display(command)
+    if not server:return 1
     try:
-        for _ in range(300):
-            if server.poll() is not None:
-                print(Path('/logs/client-links-xtigervnc.log').read_text()[-3000:])
-                print('Xtigervnc exited with',server.returncode);return 1
-            if (SESSION/'display.sock').exists() and Path('/tmp/.X11-unix/X8').exists():break
-            time.sleep(.1)
-        else:
-            print('Xtigervnc did not become ready');return 1
         if not connects(SESSION/'Xauthority'):
             print('An X client with the cookie was refused');return 1
         if connects(SESSION/'empty-authority'):
             print('An X client without the cookie connected: authority is not enforced');return 1
     finally:
-        server.terminate()
-        try:server.wait(timeout=30)
-        except subprocess.TimeoutExpired:server.kill();server.wait()
+        stop(server)
     print(marker);return 0
 
 
@@ -88,5 +101,63 @@ def display():
     return serve(runner.display_command(REQUEST,'/session/Xauthority'),'DISPLAY_AUTH_OK')
 
 
+MODEL='/opt/uo-client/libexecmod-model.so'
+LINK_ROOTS=('/prefix','/session','/tmp','/client','/dotnet','/logs','/root','/etc','/var','/opt/wine')
+
+
+def emulated_links():
+    """Count names in emulated hard links; list any that do not resolve in the guest."""
+    count,broken=0,[]
+    for top in LINK_ROOTS:
+        for folder,folders,files in os.walk(top):
+            for name in folders+files:
+                path=os.path.join(folder,name)
+                target=os.readlink(path) if os.path.islink(path) else ''
+                if name.startswith('.l2s.') or '.l2s.' in target:
+                    count+=1
+                    if not os.path.exists(path):broken.append(path+' -> '+target)
+    return count,broken
+
+
+def prepare_prefix(fallback):
+    os.environ['LD_PRELOAD']=MODEL
+    request={'runtime_backend':runner.RUNTIME_ID,'mode':'client','renderer':'software','resolution':'1280x720',
+             'display_fps':30,'audio':False,'client':{'self_contained':True,'executable':'TazUO.exe','settings':'settings.json','assets':'.'}}
+    supervisor=runner.Supervisor(request)
+    preload=supervisor.env['LD_PRELOAD'].split()
+    expected=['/opt/uo-client/libmemento-execmod.so',MODEL] if fallback else [MODEL]
+    if not fallback:supervisor.env['LD_PRELOAD']=MODEL
+    if supervisor.env['LD_PRELOAD'].split()!=expected:
+        print('Unexpected preload:',preload);return 1
+    # The runner prepares the prefix after its display is up.
+    server=start_display(runner.display_command(REQUEST,'/session/Xauthority'))
+    if not server:return 1
+    try:
+        supervisor.prepare_prefix()
+    except Exception as error:
+        print('PREFIX_FAILED',error)
+        for log in ('client-prefix.log','client-wine-check.log'):
+            path=Path('/logs')/log
+            if path.exists():print('==',log);print(path.read_text(errors='replace')[-6000:])
+        return 1
+    finally:
+        stop(server)
+    marker=Path('/prefix/memento-prefix-ready')
+    if not marker.is_file() or marker.read_text()!=runner.PREFIX_REVISION:
+        print('The prefix marker is missing');return 1
+    if not Path('/prefix/drive_c/windows/system32/kernel32.dll').is_file():
+        print('kernel32.dll is missing from the prefix');return 1
+    log=Path('/logs/client-prefix.log').read_text(errors='replace')
+    if 'noexec filesystem?' in log:
+        print(log[-4000:]);print('Wine still could not make code executable');return 1
+    count,broken=emulated_links()
+    print('EMULATED_LINKS',count)
+    if broken:print('Emulated links that do not resolve:',*broken,sep='\n  ');return 1
+    print('execmod fallback used:','memento-execmod:' in log)
+    print('PREFIX_OK');return 0
+
+
 if __name__=='__main__':
-    sys.exit({'xauth':xauth,'hard-links':hard_links,'x-lock':x_lock,'display':display}[sys.argv[1]]())
+    steps={'xauth':xauth,'hard-links':hard_links,'x-lock':x_lock,'display':display,
+           'prefix':lambda:prepare_prefix(True),'prefix-0.3.1':lambda:prepare_prefix(False)}
+    sys.exit(steps[sys.argv[1]]())

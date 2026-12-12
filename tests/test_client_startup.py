@@ -354,6 +354,23 @@ class StartupTests(unittest.TestCase):
         supervisor.spawn.assert_not_called()
         self.assertEqual((runner.CLIENT/'settings.json').read_text(),'{}')
 
+    def test_wine_preloads_the_execmod_fallback_before_anything_else(self):
+        # Android denies apps execmod, so Wine could not make ntdll's code executable
+        # (Pixel 9 Pro: "failed to set 60000020 protection ... noexec filesystem?").
+        backend=Path(self.temp.name)/'backend';backend.mkdir()
+        with patch.object(runner,'ROOT',backend),patch.dict(runner.os.environ,{'LD_PRELOAD':'/ci/model.so'}):
+            missing=runner.Supervisor(self.request)
+            self.assertEqual(missing.env['LD_PRELOAD'],'/ci/model.so')
+            self.assertFalse(missing.status['execmod_fallback'])
+            (backend/'libmemento-execmod.so').touch()
+            deployed=runner.Supervisor(self.request)
+            self.assertEqual(deployed.env['LD_PRELOAD'],str(backend/'libmemento-execmod.so')+' /ci/model.so')
+            self.assertTrue(deployed.status['execmod_fallback'])
+            self.assertEqual(deployed.setup_environment()['LD_PRELOAD'],deployed.env['LD_PRELOAD'])
+        with patch.object(runner,'ROOT',backend),patch.dict(runner.os.environ,{},clear=False):
+            runner.os.environ.pop('LD_PRELOAD',None)
+            self.assertEqual(runner.Supervisor(self.request).env['LD_PRELOAD'],str(backend/'libmemento-execmod.so'))
+
     def test_display_starts_with_a_written_cookie_and_no_xauth(self):
         # Android 16+ denies xauth's link(2) lock (Pixel 9 Pro: "error in locking authority file").
         supervisor=runner.Supervisor(self.request);supervisor.run=Mock()

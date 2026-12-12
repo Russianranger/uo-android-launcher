@@ -30,6 +30,9 @@ p=Path('runtime-work/fex/proot/src/extension/ashmem_memfd/ashmem_memfd.c')
 p.write_text('#include <string.h>\n'+p.read_text())
 PY
 cp tests/run-fex-proot.sh "$probe/proot-probes.sh"
+# Wine's execmod fallback and the CI model of Android's execmod denial, built in the runtime's libc below.
+mkdir -p "$probe/execmod-src"
+cp native/execmod/memento-execmod.c tests/execmod-model.c "$probe/execmod-src/"
 cp backend/client_runtime.py "$probe/client_runtime.py"
 mkdir -p "$probe/backend"
 cp backend/*.py "$probe/backend/"
@@ -131,6 +134,9 @@ cc -O2 -shared -fPIC -DPIC -Wall -Wextra -Werror /check/pcm_trasc.c -lasound -o 
 # All guest Linux processes are ARM64; Windows x86 is handled by FEX in Wine.
 # Debian's ARM64 GCC cannot build PRoot's unused ARM32 loader via -m32.
 make -C /check/proot/src -j4 HAS_LOADER_32BIT= PROOT_UNBUNDLE_LOADER=/unused >/check/logs/proot-build.log 2>&1
+mkdir -p /check/execmod
+cc -std=gnu11 -O2 -Wall -Wextra -Werror -shared -fPIC /check/execmod-src/memento-execmod.c -ldl -o /check/execmod/libmemento-execmod.so
+cc -std=gnu11 -O2 -Wall -Wextra -Werror -shared -fPIC /check/execmod-src/execmod-model.c -ldl -o /check/execmod/libexecmod-model.so
 /opt/wine/bin/wineserver -k || true
 /opt/wine/bin/wineserver -w
 export WINEPREFIX=/tmp/fex-prefix-proot

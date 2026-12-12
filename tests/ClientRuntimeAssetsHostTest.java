@@ -28,6 +28,10 @@ public final class ClientRuntimeAssetsHostTest {
         +"layer=(root/'libmemento-vulkan-trace.so').read_bytes(); "
         +"assert trace['format']==1 and trace['revision']==2 and hashlib.sha256(layer).hexdigest()==trace['sha256']; "
         +"assert layer[:5]==b'\\x7fELF\\x02' and int.from_bytes(layer[18:20],'little')==183; "
+        +"execmod=json.loads((root/'execmod-bundle.json').read_text()); "
+        +"fallback=(root/'libmemento-execmod.so').read_bytes(); "
+        +"assert execmod['format']==1 and hashlib.sha256(fallback).hexdigest()==execmod['sha256']; "
+        +"assert fallback[:5]==b'\\x7fELF\\x02' and int.from_bytes(fallback[18:20],'little')==183; "
         +"print('DEPLOYED_CLIENT_IMPORT_OK',flush=True)";
 
     static String probe(Path deployed,boolean expectSuccess)throws Exception {

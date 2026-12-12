@@ -1,10 +1,12 @@
 # UO Memento Mobile
 
-## Official release 0.3.1
+## Official release 0.3.2
 
-[Download the APK](https://github.com/Russianranger/uo-android-launcher/releases/download/v0.3.1/UO-Memento-Mobile-0.3.1.apk) · [Release and checksums](https://github.com/Russianranger/uo-android-launcher/releases/tag/v0.3.1) · [Instructions](docs/UO-Memento-Mobile-0.3.1-Instructions.txt)
+[Download the APK](https://github.com/Russianranger/uo-android-launcher/releases/download/v0.3.2/UO-Memento-Mobile-0.3.2.apk) · [Release and checksums](https://github.com/Russianranger/uo-android-launcher/releases/tag/v0.3.2) · [Instructions](docs/UO-Memento-Mobile-0.3.2-Instructions.txt)
 
-**Client start fix for Android 16 and later.** The client no longer stops with `xauth: error in locking authority file` on devices that deny apps hard links, such as a Pixel 9 Pro on Android 17. Starting the display now needs no hard links, and the client runtime emulates them like the Realm runtime ([cause and qualification](docs/CLIENT-DISPLAY-0.3.1.md)). 0.3.1 installs over 0.3.0 and keeps your world.
+**Wine setup fix for Android 16 and later.** Wine no longer stops with `failed to set … protection on … ntdll.dll … noexec filesystem?` on devices that enforce Android's app memory rules, such as a Pixel 9 Pro. Every remaining source of hard links was also audited. Turnip graphics now say at once when a device has no Adreno GPU ([cause and qualification](docs/CLIENT-PREFIX-0.3.2.md)). 0.3.2 installs over 0.3.0 and 0.3.1 and keeps your world.
+
+**Client start fix (0.3.1).** The client no longer stops with `xauth: error in locking authority file` on devices that deny apps hard links, such as a Pixel 9 Pro on Android 17. Starting the display now needs no hard links, and the client runtime emulates them like the Realm runtime ([cause and qualification](docs/CLIENT-DISPLAY-0.3.1.md)). 0.3.1 installs over 0.3.0 and keeps your world.
 
 **New app identity (0.3.0).** 0.2.22's signing key was lost, so 0.3.0 installs as a new app (`io.github.russianranger.uomemento.mobile`) next to the old one. From now on it is signed with a permanent key ([signing](docs/SIGNING.md)). Move your world with **Saves → Save & export** in the old app, or everything with a complete session backup, then import it in the new app.
 

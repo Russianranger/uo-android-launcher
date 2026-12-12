@@ -2,6 +2,10 @@
 # One PRoot process owns Wine, services and probes, just as the Android supervisor does.
 set -euo pipefail
 export DISPLAY=:9
+# Android denies apps "execmod". Run every guest process with the CI model of that
+# denial behind the execmod fallback the app deploys (native/execmod), as on a
+# stock Android device.
+export LD_PRELOAD="/check/execmod/libmemento-execmod.so /check/execmod/libexecmod-model.so"
 # Keep X11 and Wine in the same SysV IPC namespace, as in the app.
 Xtigervnc :9 -geometry 1280x720 -depth 24 -rfbport -1 -SecurityTypes None -nolisten tcp -ac >/check/logs/proot-display.log 2>&1 &
 display_pid=$!
@@ -9,6 +13,9 @@ trap '/opt/wine/bin/wineserver -k || true; kill "$display_pid" || true' EXIT
 sleep 2
 /bin/true
 WINEDLLOVERRIDES="winemenubuilder,mshtml,mscoree=" timeout 180 /opt/wine/bin/wine wineboot -u >/check/logs/proot-prefix.log 2>&1
+# The model applied and the fallback carried Wine's PE code past it.
+grep -q 'memento-execmod: Android denied execmod' /check/logs/proot-prefix.log
+if grep -q 'noexec filesystem?' /check/logs/proot-prefix.log; then echo 'Wine could not make code executable'; exit 1; fi
 python3 /check/prefix-wine-probe.py >/check/logs/proot-prefix-recovery.log 2>&1
 grep -q FEX_PREFIX_RECOVERY_OK /check/logs/proot-prefix-recovery.log
 WINEDEBUG=-all,err+all,trace+loaddll timeout 150 /opt/wine/bin/wine /check/stress/FexProbe.exe >/check/logs/proot-stress.log 2>&1
@@ -38,3 +45,9 @@ bash /check/map-metadata-probes.sh proot-map-metadata
 
 python3 /check/check_wasapi_audio.py >/check/logs/proot-wasapi.log 2>&1
 grep -q WINE_WASAPI_PCM_OK /check/logs/proot-wasapi.log
+
+# Hard-link audit: every link the Wine, .NET, FNA and audio workload made was
+# emulated (link2symlink). List them, so their locations can be checked against
+# the app's PRoot mounts (an emulated link resolves only within one mount).
+find /tmp /root /var /etc /opt /check -xdev -name '.l2s.*' 2>/dev/null | sort >/check/logs/proot-emulated-links-$(basename "$WINEPREFIX").log || true
+echo "Emulated hard links: $(wc -l </check/logs/proot-emulated-links-$(basename "$WINEPREFIX").log)"

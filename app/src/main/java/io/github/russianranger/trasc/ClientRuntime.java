@@ -89,6 +89,10 @@ final class ClientRuntime {
             boolean gumpSpace=options.optBoolean("gump_space",resolution.equals("1280x720"));
             if(gumpSpace&&!resolution.equals("1280x720"))throw new IOException("The 1098x720 world viewport requires a 1280x720 display");
             if(!Arrays.asList("client","desktop").contains(mode)||!Arrays.asList("turnip","virgl","software").contains(renderer)||!Arrays.asList("800x600","1024x768","1280x720").contains(resolution)||!Arrays.asList("rfb","native_surface").contains(presentation)||(fps!=30&&fps!=60))throw new IOException("Unsupported client options");
+            // Turnip drives Qualcomm Adreno GPUs through /dev/kgsl-3d0. Without one (a Pixel's
+            // Mali GPU, for example) it cannot start, so say so before Wine and Vulkan fail.
+            if(renderer.equals("turnip")&&!new File("/dev/kgsl-3d0").exists())
+                throw new IOException("Turnip graphics need a Qualcomm Adreno GPU, and this device has none. In Client options, choose VirGL or Software graphics.");
             JSONObject request=new JSONObject().put("mode",mode).put("renderer",renderer).put("resolution",resolution).put("presentation_mode",presentation).put("display_fps",fps).put("audio",options.optBoolean("audio",true));
             String audioDriver=options.optString("audio_driver","wasapi");
             if(!audioDriver.equals("wasapi")&&!audioDriver.equals("directsound"))throw new IOException("Invalid audio driver");

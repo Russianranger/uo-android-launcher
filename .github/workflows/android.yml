@@ -32,6 +32,8 @@ jobs:
         run: bash scripts/check-realm-command.sh
       - name: Verify the client PRoot emulates Android-denied hard links
         run: bash scripts/check-client-command.sh
+      - name: Verify Wine's execmod fallback against a model of Android's denial
+        run: bash scripts/check-execmod.sh
       - name: Verify complete session snapshots and interrupted restoration
         run: bash scripts/check-session-archive.sh
       - uses: actions/setup-node@v4
@@ -237,6 +239,21 @@ jobs:
             backend-assets/libmemento-vulkan-trace.so
             backend-assets/vulkan-trace-bundle.json
             backend-assets/vulkan-trace-notices.txt
+  execmod-fallback:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build Wine's execmod fallback for the client runtime and test that build
+        run: |
+          bash scripts/build-execmod.sh
+          bash scripts/check-execmod.sh runtime-work/execmod-check backend-assets/libmemento-execmod.so
+      - uses: actions/upload-artifact@v4
+        with:
+          name: execmod-fallback
+          path: |
+            backend-assets/libmemento-execmod.so
+            backend-assets/execmod-bundle.json
   presentation-bridge:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 10
@@ -261,7 +278,7 @@ jobs:
             backend-assets/presentation-bundle.json
             backend-assets/presentation-notices.txt
   apk:
-    needs: [audio-bridge, presentation-bridge, graphics-diagnostics]
+    needs: [audio-bridge, presentation-bridge, graphics-diagnostics, execmod-fallback]
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -297,6 +314,10 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: graphics-diagnostics
+          path: backend-assets
+      - uses: actions/download-artifact@v4
+        with:
+          name: execmod-fallback
           path: backend-assets
       - name: Build and package current presentation endpoints
         run: |
@@ -355,7 +376,7 @@ jobs:
           for tab in realm client saves journal; do
             grep -q "assets/ui/background-$tab.png" runtime-work/apk-files.txt
           done
-          grep -q "versionCode='46'" runtime-work/badging.txt
+          grep -q "versionCode='47'" runtime-work/badging.txt
       - name: Identify branch APK update compatibility
         if: github.ref != 'refs/heads/main'
         run: |
@@ -404,16 +425,16 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          mv dist/app/build/outputs/apk/debug/app-debug.apk dist/UO-Memento-Mobile-0.3.1.apk
+          mv dist/app/build/outputs/apk/debug/app-debug.apk dist/UO-Memento-Mobile-0.3.2.apk
           mv dist/runtime-work/downloads/runtime-bridges.zip dist/runtime-bridges.zip
           curl -fL --retry 3 https://github.com/Russianranger/uo-android-launcher/releases/download/v0.1.0/runtime-corresponding-sources.tar.gz -o dist/runtime-corresponding-sources.tar.gz
           echo '492043660b1370e1910c8b8ca2b93be1f637f4929034f575591f14e67e015243  dist/runtime-corresponding-sources.tar.gz' | sha256sum --check
           cp scripts/recover-preview.py dist/recover-preview.py
-          cp docs/UO-Memento-Mobile-0.3.1-Instructions.txt dist/
-          git archive --format=zip --output=dist/UO-Memento-Mobile-0.3.1-source.zip HEAD
-          (cd dist && sha256sum UO-Memento-Mobile-0.3.1.apk UO-Memento-Mobile-0.3.1-source.zip UO-Memento-Mobile-0.3.1-Instructions.txt runtime-bridges.zip runtime-corresponding-sources.tar.gz client-runtime-arm64.tar.gz client-runtime-manifest.json wine-arm64ec-source.tar.gz fex-2510-source-with-submodules.tar.gz recover-preview.py) > dist/SHA256SUMS.txt
-          if ! gh release view v0.3.1 >/dev/null 2>&1; then
-            gh release create v0.3.1 --target "$GITHUB_SHA" --draft --prerelease=false --title 'UO Memento Mobile 0.3.1 — Client start fix for Android 16 and later' --notes-file docs/RELEASE-NOTES.md
+          cp docs/UO-Memento-Mobile-0.3.2-Instructions.txt dist/
+          git archive --format=zip --output=dist/UO-Memento-Mobile-0.3.2-source.zip HEAD
+          (cd dist && sha256sum UO-Memento-Mobile-0.3.2.apk UO-Memento-Mobile-0.3.2-source.zip UO-Memento-Mobile-0.3.2-Instructions.txt runtime-bridges.zip runtime-corresponding-sources.tar.gz client-runtime-arm64.tar.gz client-runtime-manifest.json wine-arm64ec-source.tar.gz fex-2510-source-with-submodules.tar.gz recover-preview.py) > dist/SHA256SUMS.txt
+          if ! gh release view v0.3.2 >/dev/null 2>&1; then
+            gh release create v0.3.2 --target "$GITHUB_SHA" --draft --prerelease=false --title 'UO Memento Mobile 0.3.2 — Wine setup fix for Android 16 and later' --notes-file docs/RELEASE-NOTES.md
           fi
-          gh release upload v0.3.1 dist/UO-Memento-Mobile-0.3.1.apk dist/UO-Memento-Mobile-0.3.1-source.zip dist/UO-Memento-Mobile-0.3.1-Instructions.txt dist/runtime-bridges.zip dist/runtime-corresponding-sources.tar.gz dist/SHA256SUMS.txt dist/recover-preview.py dist/client-runtime-arm64.tar.gz dist/client-runtime-manifest.json dist/wine-arm64ec-source.tar.gz dist/fex-2510-source-with-submodules.tar.gz --clobber
-          gh release edit v0.3.1 --target "$GITHUB_SHA" --draft=false --prerelease=false --latest
+          gh release upload v0.3.2 dist/UO-Memento-Mobile-0.3.2.apk dist/UO-Memento-Mobile-0.3.2-source.zip dist/UO-Memento-Mobile-0.3.2-Instructions.txt dist/runtime-bridges.zip dist/runtime-corresponding-sources.tar.gz dist/SHA256SUMS.txt dist/recover-preview.py dist/client-runtime-arm64.tar.gz dist/client-runtime-manifest.json dist/wine-arm64ec-source.tar.gz dist/fex-2510-source-with-submodules.tar.gz --clobber
+          gh release edit v0.3.2 --target "$GITHUB_SHA" --draft=false --prerelease=false --latest

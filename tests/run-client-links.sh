@@ -20,8 +20,10 @@ guest() {
   mapfile -t argv < "/check/commands/$command.args"
   fresh
   if [ "$mode" = compatibility ]; then export PROOT_NO_SECCOMP=1; else unset PROOT_NO_SECCOMP; fi
-  timeout 180 "${argv[@]}" >"/check/logs/$name.log" 2>&1 || code=$?
-  if [ -f "$storage/logs/client-links-xtigervnc.log" ]; then cp "$storage/logs/client-links-xtigervnc.log" "/check/logs/$name-xtigervnc.log"; fi
+  timeout 900 "${argv[@]}" >"/check/logs/$name.log" 2>&1 || code=$?
+  for log in client-links-xtigervnc client-prefix client-wine-check; do
+    if [ -f "$storage/logs/$log.log" ]; then cp "$storage/logs/$log.log" "/check/logs/$name-$log.log"; fi
+  done
   if [ "$mode" = accelerated ] && ! grep -q 'seccomp acceleration observed' "/check/logs/$name.log"; then
     echo "$name: PRoot did not use seccomp acceleration"; return 90
   fi
@@ -34,12 +36,16 @@ expect_pass() { # MODE COMMAND NAME MARKER
   echo "pass: $3"
 }
 
-expect_failure() { # MODE COMMAND NAME MESSAGE
-  local code=0
-  guest "$1" "$2" "$3" || code=$?
-  if [ "$code" = 0 ] || [ "$code" = 90 ] || [ "$code" = 124 ]; then echo "$3 should have failed with: $4 (exit $code)"; return 1; fi
-  grep -qF "$4" "/check/logs/$3.log" /check/logs/"$3"-xtigervnc.log 2>/dev/null || { echo "$3 failed without: $4"; return 1; }
-  echo "pass (reproduced): $3"
+expect_failure() { # MODE COMMAND NAME MESSAGE...: every message must appear in the run's logs
+  local mode=$1 command=$2 name=$3 code=0 message
+  shift 3
+  guest "$mode" "$command" "$name" || code=$?
+  if [ "$code" = 0 ] || [ "$code" = 90 ] || [ "$code" = 124 ]; then echo "$name should have failed with: $1 (exit $code)"; return 1; fi
+  for message in "$@"; do
+    # grep -q succeeds on the first match even if a listed log does not exist.
+    grep -qF -- "$message" "/check/logs/$name.log" /check/logs/"$name"-*.log 2>/dev/null || { echo "$name failed without: $message"; return 1; }
+  done
+  echo "pass (reproduced): $name"
 }
 
 # The denial is in force for ordinary programs, with Android's EACCES.
@@ -65,4 +71,12 @@ for mode in compatibility accelerated; do
   expect_pass "$mode" current-x-lock "current-x-lock-$mode" X_LOCK_OK
   expect_pass "$mode" current-display "current-display-$mode" DISPLAY_AUTH_OK
 done
-echo "Client display and hard links qualified with Android-style link denial in PRoot compatibility and accelerated modes"
+# Wine prefix setup with Android's execmod denial modelled as well (libexecmod-model.so).
+# 0.3.1 on the Pixel 9 Pro: link emulation but no execmod fallback.
+expect_failure accelerated current-prefix-0.3.1 control-prefix \
+  'failed to set 60000020 protection on' 'ntdll.dll" section .text, noexec filesystem?' 'Setup exited with code'
+# 0.3.2 repairs the partial prefix that leaves, in the device's mode, then builds a new one.
+expect_pass accelerated current-prefix current-prefix-accelerated PREFIX_OK
+rm -rf "$storage/prefix"; mkdir -p "$storage/prefix"
+expect_pass compatibility current-prefix current-prefix-compatibility PREFIX_OK
+echo "Client display, hard links and Wine prefix setup qualified with Android-style link and execmod denial in PRoot compatibility and accelerated modes"
