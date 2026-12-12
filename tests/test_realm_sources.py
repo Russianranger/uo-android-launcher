@@ -155,7 +155,7 @@ class RealmSourceTests(unittest.TestCase):
                 self.assertEqual((engine.world/'working').read_text(),'keep')
                 self.assertEqual((engine.server_source/'keep').read_text(),'source')
 
-    def test_compile_preserves_current_world_settings_custom_scripts_data_and_assets(self):
+    def test_compile_keeps_saves_info_backups_and_takes_data_from_the_release(self):
         with tempfile.TemporaryDirectory() as folder:
             root=Path(folder);engine=self.engine(root);source_fixture(root/'fixture')
             zip_source(root/'fixture',engine.work/'incoming/server.zip','World/')
@@ -171,8 +171,11 @@ class RealmSourceTests(unittest.TestCase):
                 result=engine.compile_server({})
             self.assertTrue((engine.world/'WorldLinux.exe').is_file())
             for name,value in {'Saves/Accounts/accounts.xml':'private accounts','Info/Scripts/Settings.cs':'user settings',
-                               'Info/Scripts/Custom.cs':'user script','Data/custom.dat':'local data','Backups/snapshot.txt':'snapshot'}.items():
+                               'Info/Scripts/Custom.cs':'user script','Backups/snapshot.txt':'snapshot'}.items():
                 self.assertEqual((engine.world/name).read_text(),value)
+            # Memento's upgrade copies Info, Saves and Backups; Data is the release's.
+            self.assertFalse((engine.world/'Data/custom.dat').exists())
+            self.assertEqual((engine.world/'Data/System/CFG/Assemblies.cfg').read_text(),'System.dll\n#comment\nSystem.Core.dll')
             self.assertEqual((engine.world/'Data/Files/tiledata.mul').read_bytes(),b'assets')
             self.assertIn('-d:MONO',calls[0][0]);self.assertIn('-d:MONO',calls[1][0])
             self.assertIn('IPAddress.Loopback, 2593',(engine.world/'Source/Scripts/System/Misc/SocketOptions.cs').read_text())

@@ -1,5 +1,5 @@
 'use strict';
-const setupSessionActions=new Set(['pull_compile','compile_server','update_world','update_world_staged','session_backup','load_session_backups']);
+const setupSessionActions=new Set(['pull_compile','compile_server','session_backup','load_session_backups']);
 let stagedServerSource=null,pendingSessionRestore=null,sessionBackupLoading=false;
 
 function sourceOptions(strict=false){
@@ -44,12 +44,11 @@ function renderServerSource(source){
     const details=[value.repository||value.name||value.archive,value.ref,value.revision?.slice(0,12)].filter(Boolean);
     const text=label+(details.length?' · '+details.join(' · '):'');
     $('server-source-info').textContent='Staged: '+text;
-    $('offline-source-status').textContent='Ready to compile: '+text+'. Compiling preserves your saves.';
+    $('offline-source-status').textContent='Ready to update from '+text+'.';
 }
 function setupSessionControls(locked){
     for(const id of ['source-kind','source-ref','source-repository'])$(id).disabled=!!locked;
     document.querySelector('[data-action="compile_server"]').disabled=!!locked||!stagedServerSource;
-    document.querySelector('[data-action="update_world_staged"]').disabled=!!locked||!stagedServerSource;
     $('preserve-accounts').disabled=!!locked;
     $('confirm-session-restore').disabled=!!locked||!pendingSessionRestore;
     $('cancel-session-restore').disabled=!!locked;
@@ -91,25 +90,21 @@ async function setupSessionAction(name){
         await loadSessionBackups();
         await exportFile(result.file);await refresh();return;
     }
-    if(name==='update_world'||name==='update_world_staged')return updateWorld(name==='update_world_staged');
-    const args=name==='pull_compile'?sourceOptions(true):{};
-    if(name==='pull_compile')saveSourceOptions();
-    const result=await call(name,args);
+    if(name==='pull_compile'||name==='compile_server')return updateWorld(name);
+    const result=await call(name,{});
     notice(result.message||(result.id?'Task started. Progress appears in the quest journal.':'Server ready.'));await refresh();
 }
 
-async function updateWorld(staged){
-    // Starts from the world shipped with the source. The engine backs up the
-    // current world first; preserved accounts never keep their old characters.
+async function updateWorld(name){
+    // Memento's upgrade steps, automated by the engine: back up the current
+    // world, install the release, then copy Info, Saves and Backups into it.
     const preserve=$('preserve-accounts').checked;
-    const args=staged?{staged:true}:sourceOptions(true);
+    const args=name==='pull_compile'?sourceOptions(true):{};
     args.preserve_accounts=preserve;
-    const what=staged?'Start from the staged source’s world?':'Pull the selected source and start from its updated world?';
-    const effect=preserve?'Accounts keep their usernames, passwords and access levels. Characters, items and houses start over.':'All accounts, characters, items and houses start over.';
-    if(!confirm(what+'\n\nYour current world is backed up first and can be restored from Saves. '+effect))return;
-    if(!staged)saveSourceOptions();
-    const result=await call('update_world',args);
-    notice(result.message||(result.id?'World update started. Progress appears in the quest journal.':'World updated.'));await refresh();
+    if(!preserve&&!confirm('Start over in the release’s own world?\n\nYour current world is backed up first and can be restored from Saves, but its accounts, characters, items and houses will not carry over.'))return;
+    if(name==='pull_compile')saveSourceOptions();
+    const result=await call(name,args);
+    notice(result.message||(result.id?'Task started. Progress appears in the quest journal.':'Server ready.'));await refresh();
 }
 
 function showSessionRestorePreview(info){

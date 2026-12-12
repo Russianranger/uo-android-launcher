@@ -47,12 +47,12 @@ class PrepareRuntimeTests(unittest.TestCase):
         self.assertEqual(commands[2][-5:], ['mono-devel', 'libgdiplus', 'zlib1g', 'git', 'ca-certificates'])
         self.assertIn('Dpkg::Options::=--force-confold', commands[2])
         self.assertEqual({log for _, log in self.calls}, {'setup.log'})
-        self.assertEqual(result['message'], 'Mono compiler installed. Pull and compile Memento next.')
+        self.assertEqual(result['message'], 'Mono compiler installed. Pull & update the world next.')
         self.assertEqual(os.environ['DEBIAN_FRONTEND'], 'noninteractive')
 
     def test_apt_completes_what_dpkg_alone_cannot(self):
         self.fail = ('dpkg', 'dpkg: dependency problems prevent configuration of binfmt-support:\n')
-        self.assertEqual(self.prepare()['message'], 'Mono compiler installed. Pull and compile Memento next.')
+        self.assertEqual(self.prepare()['message'], 'Mono compiler installed. Pull & update the world next.')
         self.assertEqual([args[0] for args, _ in self.calls], ['dpkg', 'apt-get', 'apt-get'])
 
     def test_ready_runtime_does_not_touch_packages(self):

@@ -1,5 +1,6 @@
-"""Qualify real offline source compilation, a retained fork-to-upstream world and
-Update World with preserved accounts on the upstream world that Memento ships.
+"""Qualify real offline source compilation and Memento's upgrade steps: an older
+fork world updated to upstream keeps Info, Saves and Backups and takes the
+release's Data; starting over installs the world the release ships.
 
 Run after installing mono-devel:
     python3 tests/verify_realm_sources_compile.py <fork-checkout> <upstream-checkout>
@@ -14,7 +15,6 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import xml.etree.ElementTree as ET
 import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'backend'))
@@ -41,20 +41,6 @@ def tree_digest(root):
     root = Path(root)
     return {str(path.relative_to(root)):file_digest(path)
             for path in sorted(root.rglob('*')) if path.is_file()}
-
-
-def mobile_serials(index, limit=64):
-    """Serials in a RunUO Mobiles.idx: an int32 count, then 20-byte entries
-    (int32 type, int32 serial, int64 position, int32 length), little-endian."""
-    data = Path(index).read_bytes()
-    count = int.from_bytes(data[:4], 'little')
-    check(len(data) == 4+20*count, 'Unexpected Mobiles.idx layout')
-    return [int.from_bytes(data[8+20*i:12+20*i], 'little', signed=True) for i in range(min(count, limit))]
-
-
-def account_rows(path):
-    return {item.findtext('username'): (item.findtext('newCryptPassword'), [int(c.text) for c in item.iter('char')])
-            for item in ET.parse(path).getroot().iter('account')}
 
 
 def archive_checkout(checkout, expected, target, invalid_script=False):
@@ -136,7 +122,9 @@ def qualify(fork, upstream):
             sentinel.write_text('Retained player world\n')
             saves = tree_digest(engine.world/'Saves')
             data_sentinel = engine.world/'Data/Android-qualification.txt'
-            data_sentinel.write_text('Retained local data\n')
+            data_sentinel.write_text('Local data outside the release\n')
+            release_cfg = engine.world/'Data/System/CFG/Assemblies.cfg'
+            release_cfg.write_text(release_cfg.read_text()+'# local edit\n')
             shutil.rmtree(engine.world/'Backups',ignore_errors=True)
             (engine.world/'Backups').mkdir()
             engine.expected_live = engine.capture_live()
@@ -155,10 +143,16 @@ def qualify(fork, upstream):
             check(values['S_AllowTravelToSpecialPlaces'] is False, 'Missing upstream literal default was not added')
             check(custom.read_bytes()==custom_bytes, 'Existing custom Info script was replaced')
             check(tree_digest(engine.world/'Saves')==saves, 'Existing save records changed during source update')
-            check(data_sentinel.read_text()=='Retained local data\n', 'Existing Data files were replaced')
+            # Memento's upgrade copies Info, Saves and Backups; Data is the release's.
+            check(not data_sentinel.exists(), 'Local Data outside the release must not carry over')
+            check(release_cfg.read_bytes()==(upstream/'World/Data/System/CFG/Assemblies.cfg').read_bytes(),
+                  'A locally edited release Data file was not replaced by the release')
+            check((engine.world/'Data/GumpBounds.bin').is_file(), 'New release Data was not installed')
+            check(any('Before world update' in path.read_text() for path in (engine.work/'backups').glob('metadata-*.json')),
+                  'The previous world backup is not labelled')
             check(list((engine.world/'Backups').iterdir())==[], 'Empty Backups received source defaults')
             check(len(list((engine.work/'exports').glob('*.zip')))==1, 'Update must back up the previous world')
-            print('Verified fork-to-upstream upgrade retained settings, custom scripts, save records and Data.')
+            print('Verified the upgrade kept settings, custom scripts, save records and Backups and installed the release Data.')
 
             # Restore the old save archive onto the newer scripts. These same
             # files produced CS0117 on World.cs lines 530 and 580 on the Thor.
@@ -197,43 +191,31 @@ def qualify(fork, upstream):
             check(all('-d:MONO' in args for args in engine.compiler_calls), 'Mono defines were omitted')
             print('Verified real game-script compilation failure preserved the installed core and world.')
 
-            # Update World: start from the world shipped with upstream and carry
-            # the previous accounts. Give the player's character a serial that
-            # names a real mobile in the updated world; it must not follow.
-            staged = engine.work/'incoming/world-update.zip'
+            # Preserve old accounts unchecked: start over in the world the
+            # release ships, keeping settings and custom scripts.
+            staged = engine.work/'incoming/new-world.zip'
             archive_checkout(upstream,UPSTREAM_REVISION,staged)
             engine.import_server_zip({'file':staged.name})
-            shipped = engine.server_source/'World/Saves'
-            npc = next(serial for serial in mobile_serials(shipped/'Mobiles/Mobiles.idx') if serial > 1)
-            previous_accounts = engine.world/'Saves/Accounts/accounts.xml'
-            previous_accounts.write_text(
-                '<?xml version="1.0" encoding="utf-8" standalone="yes"?>\n<accounts count="2">'
-                '<account><username>Admin</username><newCryptPassword>11-22-33</newCryptPassword><accessLevel>Owner</accessLevel>'
-                '<chars><char index="0">1</char></chars></account>'
-                '<account><username>AndroidPlayer</username><newCryptPassword>44-55-66</newCryptPassword><accessLevel>Player</accessLevel>'
-                '<chars><char index="0">'+str(npc)+'</char></chars></account></accounts>\n')
             engine.expected_live = engine.capture_live()
             exports_before = set((engine.work/'exports').glob('*.zip'))
-            result = engine.update_world({'staged':True})
-            check('2 previous accounts kept' in result['message'], 'Unexpected Update World result: '+result['message'])
+            previous_saves = tree_digest(engine.world/'Saves')
+            result = engine.compile_server({'preserve_accounts':False})
+            check('with the new world from the release' in result['message'], 'Unexpected result: '+result['message'])
             checked_build(engine,[])
-            live = tree_digest(engine.world/'Saves'); source = tree_digest(shipped)
-            for tree in (live, source): tree.pop('Accounts/accounts.xml', None)
-            check(live == source and len(live) > 10, 'Update World did not install the shipped world save')
-            merged = account_rows(engine.world/'Saves/Accounts/accounts.xml')
-            check(merged == {'Admin':('11-22-33',[1]), 'AndroidPlayer':('44-55-66',[])},
-                  'Unexpected merged accounts: '+str(merged))
+            live = tree_digest(engine.world/'Saves')
+            check(live == tree_digest(engine.server_source/'World/Saves') and len(live) > 10,
+                  'Starting over did not install the world the release ships')
             values = {field['name']:field['value'] for field in
                       server_settings.read(engine.world,engine.work/'backups/settings-last-change.json')[0]['fields']}
-            check(values['S_ServerName']=='Retained Android "Realm"', 'Update World replaced the Realm settings')
-            check(custom.read_bytes()==custom_bytes, 'Update World lost custom scripts')
+            check(values['S_ServerName']=='Retained Android "Realm"', 'Starting over replaced the Realm settings')
+            check(custom.read_bytes()==custom_bytes, 'Starting over lost custom scripts')
             created = set((engine.work/'exports').glob('*.zip')) - exports_before
-            check(len(created) == 1, 'Update World must back up the previous world')
+            check(len(created) == 1, 'Starting over must back up the previous world')
             with zipfile.ZipFile(created.pop()) as archive:
-                check(str(npc).encode() in archive.read('Saves/Accounts/accounts.xml'), 'Backup lost the previous accounts')
-            check(len(engine.compiler_calls)==10, 'Update World must compile the core and every script once')
-            print('Verified Update World on the shipped upstream world: '+str(len(live))+' save files, '
-                  'accounts kept and character serial '+str(npc)+' (a mobile in the new world) not attached.')
+                kept = {name for name in archive.namelist() if name.startswith('Saves/') and not name.endswith('/')}
+            check(kept == {'Saves/'+name for name in previous_saves}, 'The backup does not hold the previous Saves')
+            check(len(engine.compiler_calls)==10, 'Starting over must compile the core and every script once')
+            print('Verified starting over installs the shipped upstream world ('+str(len(live))+' save files) and keeps settings.')
         except BaseException:
             log = engine.work/'logs/build.log'
             if log.is_file(): print(log.read_text(errors='replace'),file=sys.stderr)

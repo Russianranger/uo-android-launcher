@@ -325,7 +325,6 @@ jobs:
           grep -q assets/server_settings.py runtime-work/apk-files.txt
           grep -q assets/backup_catalog.py runtime-work/apk-files.txt
           grep -q assets/realm_sources.py runtime-work/apk-files.txt
-          grep -q assets/world_accounts.py runtime-work/apk-files.txt
           grep -q assets/ui/setup-session.js runtime-work/apk-files.txt
           for tab in realm client saves journal; do
             grep -q "assets/ui/background-$tab.png" runtime-work/apk-files.txt

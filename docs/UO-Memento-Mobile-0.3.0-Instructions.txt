@@ -16,21 +16,20 @@ Moving your world from the old app
    a time.
 4. In the new app, a complete session restores right away: Journal, Import &
    preview session ZIP. For a world ZIP, first finish Realm setup (runtime,
-   Mono, Pull & compile) and import your client, then use Saves, Import &
-   preview a ZIP.
+   Mono, Pull & update world) and import your client, then use Saves, Import
+   & preview a ZIP.
 5. When the new app plays your world, uninstall the old app.
 
 A fresh installation needs none of this. Follow Realm setup as usual.
 
-Update world
+Updating your world
 
-Realm, Forge the server: Pull & compile updates Memento and keeps your current
-world. Update world pulls the selected source and starts from the world it
-ships, with its newest spawns and decorations. With Preserve old accounts
-checked (the default), every account keeps its username, password and access
-level. Characters, items and houses start over in the updated world. Your
-previous world is backed up first: Saves, Your backups, "Before world update".
-Restore that backup to return to it.
+Realm, Forge the server, Pull & update world follows Memento's upgrade guide
+automatically. Your current world is backed up, the new release becomes your
+World, and your Info, Saves and Backups are copied into it. Accounts,
+characters, items and houses carry over. Keep Preserve old accounts checked
+(the default). Unchecking it starts over in the release's own world; your
+previous world stays in Saves, Your backups, "Before world update".
 
 If Prepare Mono compiler failed before
 
@@ -38,12 +37,13 @@ Some Android 16 devices denied the hard links that Debian's package manager
 uses, which stopped Prepare Mono compiler with code 100. The realm runtime now
 emulates those links, and setup first finishes an interrupted package step.
 Tap Prepare Mono compiler. Allow several minutes and at least 400 MB of free
-space. If it still fails, open Journal, export support logs and send the ZIP.
+space. Then Pull & update world and press Play. If it still fails, open
+Journal, export support logs and send the ZIP.
 The export now includes the Android version and security patch.
 
 Newest Memento
 
-Pull and compile works with the newest Memento source (d30bef6 on both the
+Pull & update world works with the newest Memento source (d30bef6 on both the
 upstream and fork main branches). An existing world receives the new
 S_AllowTravelToSpecialPlaces setting automatically, with its default of false.
 Relic boxes, house remodeling tools and achievements now use card layouts.

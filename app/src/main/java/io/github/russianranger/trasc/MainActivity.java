@@ -131,7 +131,7 @@ public final class MainActivity extends Activity {
         LaunchSequence.run(new LaunchSequence.Host(){
             public void checkSetup(boolean includeClient)throws Exception {
                 if(!runtime.installed())throw new IOException("Open Realm setup and install the realm runtime first");
-                if(!new File(runtime.work,"server/WorldLinux.exe").isFile())throw new IOException("Open Realm setup and pull & compile the server first");
+                if(!new File(runtime.work,"server/WorldLinux.exe").isFile())throw new IOException("Open Realm setup and pull & update the world first");
                 if(includeClient){
                     if(!client.installed())throw new IOException("Open Client setup and install the FEX client runtime first");
                     File metadata=new File(client.client,"memento-client.json");
@@ -263,7 +263,7 @@ public final class MainActivity extends Activity {
                     default:
                         service();
                         synchronized(client){
-                            if(java.util.Arrays.asList("import_client_zip","prepare_dotnet","pull_compile","update_world","import_server_zip","compile_server","restore_world").contains(operation)&&(client.alive()||client.busy))throw new IOException("Stop the client before changing its files or world");
+                            if(java.util.Arrays.asList("import_client_zip","prepare_dotnet","pull_compile","import_server_zip","compile_server","restore_world").contains(operation)&&(client.alive()||client.busy))throw new IOException("Stop the client before changing its files or world");
                             if(!"state".equals(operation))runtime.start();
                             if(java.util.Arrays.asList("save_backup","backup_world","restore_world","settings_save","settings_undo").contains(operation))requireIdle(realm("state",new JSONObject()));
                             JSONObject response=runtime.request(operation,args);if(!response.getBoolean("ok"))throw new IOException(response.optString("error"));result=response.get("result");
