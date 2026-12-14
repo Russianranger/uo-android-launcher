@@ -239,6 +239,7 @@ public final class ClientActivity extends Activity implements CompanionActionsVi
             public void pointer(int x,int y,int buttons){if(!sendRelative(0,x,y,buttons))send(r->r.pointer(x,y,buttons));}
             public boolean relative(int dx,int dy,int buttons){return sendRelative(1,dx,dy,buttons);}
             public boolean buttons(int buttons){return sendRelative(2,0,0,buttons);}
+            public void pause(int ms){if(!closed)writer.execute(()->{try{Thread.sleep(ms);}catch(InterruptedException e){Thread.currentThread().interrupt();}});}
         });
         interface Send {void write(RfbConnection connection)throws IOException;}
         ClientView(){super(ClientActivity.this);setFocusable(true);setFocusableInTouchMode(true);}

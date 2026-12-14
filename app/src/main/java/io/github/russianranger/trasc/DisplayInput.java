@@ -9,6 +9,23 @@ final class DisplayInput {
         void shortcut(int modifier,int key);
         default boolean relative(int dx,int dy,int buttons){return false;}
         default boolean buttons(int buttons){return false;}
+        /** Delay the events queued after this, in order, without blocking the caller. */
+        default void pause(int milliseconds){}
+    }
+    /** TazUO acts on a chat prefix during its next update and then clears the
+     * whole input box, so letters that arrive together with the prefix are lost
+     * ("-syncfps" became "cfps"). Typed text waits after each prefix, as a
+     * person's typing would. A game update is normally a few milliseconds
+     * apart; the margin covers the longer pauses of a busy frame. */
+    static final int PREFIX_PAUSE_MS=250;
+    /** Where typed text must pause: after "-" (client command), a second "-"
+     * (UOAM chat), "/" "\" "|" "," or the two-character ": " "; " "! ". */
+    static List<Integer> prefixBreaks(String value) {
+        List<Integer> breaks=new ArrayList<>();
+        if(value.startsWith("-")){breaks.add(1);if(value.startsWith("--"))breaks.add(2);}
+        else if(!value.isEmpty()&&"/\\|,".indexOf(value.charAt(0))>=0)breaks.add(1);
+        else if(value.length()>1&&":;!".indexOf(value.charAt(0))>=0&&value.charAt(1)==' ')breaks.add(2);
+        return breaks;
     }
     private final Sink sink;
     private final Map<String,Integer> keys=new HashMap<>(),buttons=new HashMap<>();
@@ -75,8 +92,16 @@ final class DisplayInput {
     private void sendPointer(int mask){if(!sink.buttons(mask))sink.pointer(Math.round(x),Math.round(y),mask);}
     void wheel(int amount){for(int i=0;i<Math.min(10,Math.abs(amount));i++){sendPointer(mask()|(amount>0?8:16));sendPointer(mask());}}
     void text(String value,boolean enter) {
-        value.codePoints().forEach(cp->{int sym=cp=='\n'?0xff0d:cp=='\t'?0xff09:cp<=255?cp:0x01000000|cp;sink.key(sym,true);sink.key(sym,false);});
+        int done=0;
+        for(int end:prefixBreaks(value)) {
+            type(value.substring(done,end));done=end;
+            if(done<value.length()||enter)sink.pause(PREFIX_PAUSE_MS);
+        }
+        type(value.substring(done));
         if(enter){sink.key(0xff0d,true);sink.key(0xff0d,false);}
+    }
+    private void type(String value) {
+        value.codePoints().forEach(cp->{int sym=cp=='\n'?0xff0d:cp=='\t'?0xff09:cp<=255?cp:0x01000000|cp;sink.key(sym,true);sink.key(sym,false);});
     }
     void releaseAll(){for(int sym:new ArrayList<>(keyCounts.keySet()))sink.key(sym,false);keys.clear();keyCounts.clear();buttons.clear();remainderX=remainderY=0;sendPointer(0);}
 }

@@ -1,0 +1,171 @@
+UO Memento Mobile 0.4.2 · Typed chat commands keep every letter
+
+Installing 0.4.2
+
+0.4.2 installs over 0.4.1, 0.4.0 and 0.3.x and keeps your world and settings.
+Coming from the old app (0.2.22 or earlier)? Follow "A new app" below first.
+
+Typing chat commands
+
+In the game, open the menu (the gear button, or Start on a controller) and
+choose Keyboard. Type the line, then tap Type, or Send + Enter to send it. A
+line can start with a TazUO chat prefix, such as - for a client command
+(-syncfps), / for party, \ for guild, | for alliance or ": " for an emote. The
+dialog then sends the prefix, waits a quarter of a second for TazUO to switch
+its chat mode, and sends the rest.
+
+Before 0.4.2 the whole line arrived at once, and TazUO's mode switch erased the
+letters that came with the prefix: -syncfps ran as cfps.
+
+The "monitor supports 60 fps" notice
+
+At the default 30 FPS target, TazUO says your monitor supports 60 fps and
+suggests typing -syncfps. That is expected; the virtual display reports 60 Hz.
+-syncfps raises only the game's own limit, not the display capture, and the
+launcher sets it back at the next launch. To change the rate, use Client,
+Client options, Game & display target: 30 FPS is cooler, 60 FPS smoother.
+Restart the client to apply it.
+
+Faster Turnip frame delivery (Adreno, experimental)
+
+With Turnip graphics, each finished frame used to make the game wait for the
+GPU and then copy the whole picture through the display connection before the
+next frame could start. This option hands the frame to a background thread
+instead and sends it through shared memory, so the game can start the next
+frame while the GPU works.
+
+1. Client, Client options, Faster Turnip frame delivery (experimental).
+   It appears on Adreno phones such as the Thor and applies to Turnip
+   graphics only.
+2. Restart the client, or press Play.
+3. Under the option, "Last launch: faster frame delivery on" confirms it.
+
+It is off by default. On an AYN Thor at 1280x720 and 30 FPS, presenting a
+frame took the game 1.3 ms with it on and 5.6 ms with it off. If the picture
+freezes, stays black or looks wrong, turn it off and restart the client; the
+game then presents exactly as in 0.4.0. Either way, export support logs from
+the Journal and send the ZIP.
+
+Capture frames as they arrive
+
+Native Surface used to grab the screen on a fixed 30 or 60 Hz timer, so a new
+frame could wait almost a whole interval before you saw it, and frames were
+sometimes shown twice or skipped. It now grabs each new frame as soon as the
+game draws it, still at most at your display target. This is on by default and
+applies to every graphics option. Client options, Capture frames as they
+arrive: turn it off to compare with the old timer, then restart the client.
+
+Comparing on the Thor
+
+To measure the difference, turn on Cold-load timing in Client options, then
+play the same route twice: once with Faster Turnip frame delivery off and once
+with it on. Export support logs after each run and send both ZIPs.
+client-wine.log then records how long presenting took, and with the option on,
+TURNIP_PRESENT lines show the background thread's timings.
+
+The Build tab
+
+Build lists setup in order. Do each step, top to bottom:
+
+1. Install the realm runtime (downloads once; needs internet).
+2. Prepare the Mono compiler.
+3. Pull and build the server. Choose a source and a branch, tag or commit,
+   then Pull & update world. Use this step again later to update.
+4. Import your Memento client: the complete Windows client folder or ZIP.
+5. Install the client runtime (FEX).
+6. Prepare .NET. Clients that bundle .NET are ready as soon as they are
+   imported.
+
+A finished step shows a checkmark and folds away; tap Show to open it again.
+The checkmarks come from what is installed, so they stay if you leave the app
+and come back. When every step is done, tap Back to Play. If Play reports a
+missing step, it opens Build at that step.
+
+Experimental Mali support (phones without an Adreno GPU, such as Pixels)
+
+Turnip graphics need a Qualcomm Adreno GPU. Phones without one start on VirGL.
+To try your GPU's Vulkan driver through ANGLE instead of its OpenGL ES driver:
+
+1. Client, Client options, Experimental Mali support. Turning it on selects
+   VirGL.
+2. Restart the client, or press Play.
+3. Under the option, "Last launch: VirGL through ANGLE" confirms it was used.
+
+This has not been tested on a Mali phone yet. If graphics fail, turn the option
+off (VirGL with the phone's own driver), or choose Software. Either way, open
+Journal, export support logs and send the ZIP; client-gpu.log shows which
+driver ran. The option does not appear on Adreno phones such as the Thor, whose
+graphics are unchanged.
+
+If Wine stopped while preparing (0.3.1)
+
+On some Android 16 and later devices, such as a Pixel 9 Pro on Android 17,
+Play stopped after the display started, with "Setup exited with code 1" and
+"noexec filesystem?" in client-prefix.log. Android would not let Wine make its
+code executable the way Wine loads it. 0.3.2 and later carry Wine past this.
+Press Play; the first start finishes setting up Wine and can take a few
+minutes.
+
+If the client stopped at xauth (0.3.0)
+
+On some Android 16 and later devices, such as a Pixel 9 Pro on Android 17,
+Play stopped right after the server started, with "xauth ... returned
+non-zero exit status 1". Android denies apps hard links, and the client's
+display setup used them. 0.3.1 and later start the display without them.
+Press Play. If the client still does not start, open Journal, export support
+logs and send the ZIP.
+
+A new app (0.3.0)
+
+The signing key of UO Memento Mobile 0.2.22 was lost, so Android cannot
+update it. 0.3.0 is a new app that installs next to the old one. From now on
+it is signed with a permanent key, and later versions install over it.
+
+Moving your world from the old app
+
+1. In the old app, save and close the session.
+2. To move only your world: Saves, Save & export. To move everything
+   (runtimes, client, settings and world): Journal, Back up & export
+   complete session. Keep the ZIP somewhere safe.
+3. Close the old app. Both apps use the same local ports, so run only one at
+   a time.
+4. In the new app, a complete session restores right away: Journal, Import &
+   preview session ZIP. For a world ZIP, first finish steps 1 to 6 in Build,
+   then use Saves, Import & preview a ZIP.
+5. When the new app plays your world, uninstall the old app.
+
+A fresh installation needs none of this. Follow the Build tab as usual.
+
+Updating your world
+
+Build, step 3, Pull & update world follows Memento's upgrade guide
+automatically. Your current world is backed up, the new release becomes your
+World, and your Info, Saves and Backups are copied into it. Accounts,
+characters, items and houses carry over. Keep Preserve old accounts checked
+(the default). Unchecking it starts over in the release's own world; your
+previous world stays in Saves, Your backups, "Before world update".
+
+If Prepare Mono compiler failed before
+
+Some Android 16 devices denied the hard links that Debian's package manager
+uses, which stopped Prepare Mono compiler with code 100. The realm runtime now
+emulates those links, and setup first finishes an interrupted package step.
+Tap Prepare Mono compiler. Allow several minutes and at least 400 MB of free
+space. Then Pull & update world and press Play. If it still fails, open
+Journal, export support logs and send the ZIP.
+The export now includes the Android version and security patch.
+
+Newest Memento
+
+Pull & update world works with the newest Memento source (d30bef6 on both the
+upstream and fork main branches). An existing world receives the new
+S_AllowTravelToSpecialPlaces setting automatically, with its default of false.
+Relic boxes, house remodeling tools and achievements now use card layouts.
+TazUO 5.2.0 cannot tap a card's body yet, so tap the small radio or arrow
+button on each card.
+
+Thor companion
+
+This release includes the optional Thor second-screen companion from the Thor
+test builds. It is off by default and needs a second display. See the 0.2.25
+and 0.2.27 instructions for its controls.

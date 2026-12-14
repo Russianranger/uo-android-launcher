@@ -17,6 +17,17 @@ public final class CompanionShortcutHostTest {
             try{rfb.shortcut(modifier,key);}catch(IOException e){throw new AssertionError(e);}
         }
         public void pointer(int x,int y,int buttons){}
+        /** Wire offsets (in events) where a pause was queued. */
+        final List<Integer> pauses=new ArrayList<>();
+        public void pause(int ms){
+            check(ms==DisplayInput.PREFIX_PAUSE_MS,"Unexpected pause length "+ms);
+            pauses.add(wire.size()/8);
+        }
+        void typed(String value,boolean enter,List<Integer> expectedPauses,int... symbols)throws Exception {
+            pauses.clear();input.text(value,enter);
+            check(pauses.equals(expectedPauses),"Pauses for '"+value+"' were "+pauses+", expected "+expectedPauses);
+            events(symbols);
+        }
         void events(int... symbols)throws Exception {
             DataInputStream bytes=new DataInputStream(new ByteArrayInputStream(wire.toByteArray()));
             for(int expected:symbols){
@@ -65,6 +76,28 @@ public final class CompanionShortcutHostTest {
         p.events('b',-'b');
         check(input.tapShortcut("KeyB"),"Tap failed after releasing hardware key");
         p.events('b',-'b');
+        // Typed text: TazUO clears its chat box when it acts on a prefix, so the
+        // rest must arrive after a pause, in order, with nothing dropped.
+        p.typed("-syncfps",true,List.of(2),'-',-'-','s',-'s','y',-'y','n',-'n','c',-'c','f',-'f','p',-'p','s',-'s',0xff0d,-0xff0d);
+        p.typed("--hi",false,List.of(2,4),'-',-'-','-',-'-','h',-'h','i',-'i');
+        p.typed(": waves",false,List.of(4),':',-':',' ',-' ','w',-'w','a',-'a','v',-'v','e',-'e','s',-'s');
+        p.typed("/1 hi",true,List.of(2),'/',-'/','1',-'1',' ',-' ','h',-'h','i',-'i',0xff0d,-0xff0d);
+        p.typed("\\g",false,List.of(2),'\\',-'\\','g',-'g');
+        p.typed("|a",false,List.of(2),'|',-'|','a',-'a');
+        p.typed(",c",false,List.of(2),',',-',','c',-'c');
+        p.typed("; w",false,List.of(4),';',-';',' ',-' ','w',-'w');
+        p.typed("! y",false,List.of(4),'!',-'!',' ',-' ','y',-'y');
+        p.typed("-",true,List.of(2),'-',-'-',0xff0d,-0xff0d);
+        // Nothing follows: no pause to hold back later input.
+        p.typed("-",false,List.of(),'-',-'-');
+        p.typed("!",false,List.of(),'!',-'!');
+        // Not prefixes: ordinary text is sent at once.
+        p.typed("hello",true,List.of(),'h',-'h','e',-'e','l',-'l','l',-'l','o',-'o',0xff0d,-0xff0d);
+        p.typed(":)",false,List.of(),':',-':',')',-')');
+        p.typed("a-b",false,List.of(),'a',-'a','-',-'-','b',-'b');
+        p.typed("",true,List.of(),0xff0d,-0xff0d);
+        p.typed("-\u00e9\u20ac",false,List.of(2),'-',-'-',0xe9,-0xe9,0x010020ac,-0x010020ac);
         System.out.println("Companion RFB key taps, chords, concurrent movement and held-state checks passed");
+        System.out.println("Typed text pauses after TazUO chat prefixes and keeps every character");
     }
 }

@@ -1,3 +1,13 @@
+# UO Memento Mobile 0.4.2 — Typed chat commands keep every letter
+
+**Typed commands arrive whole.** Typing `-syncfps` in the in-game menu's **Keyboard** dialog (gear button) ran `cfps` instead. The dialog sends the whole line at once. TazUO clears its chat box in the game update after it sees a chat prefix such as `-` (command), `/` (party) or `: ` (emote), so the letters that arrived together with the prefix were erased: `-syn` one time, `-sy` or `-s` another. The dialog now waits a quarter of a second after a prefix, as a person typing would, and then sends the rest. Text without a prefix is sent at once, as before.
+
+**About the "monitor supports 60 fps" notice.** At the default 30 FPS target, TazUO says your monitor supports 60 fps and suggests `-syncfps`. That is expected: the virtual display reports 60 Hz. `-syncfps` raises only the game's own limit, not the display capture, and the launcher sets it back at the next launch. To change the rate, use **Client options → Game & display target**; its description now says so.
+
+**Faster Turnip frame delivery, measured on a Thor.** In two sessions on an AYN Thor at 1280×720 and 30 FPS, one with the option on and one off, presenting a frame took the game 1.3 ms instead of 5.6 ms. Both held 30 FPS. The background thread logged no errors and skipped no frames. The longer pauses in both sessions came from the game loading things (logging in, music, new map art), not from presenting. The option stays off by default.
+
+0.4.2 installs over 0.4.1, 0.4.0 and 0.3.x with the same permanent key, and keeps your world and settings.
+
 # UO Memento Mobile 0.4.1 — Faster Turnip frame delivery and change-timed capture
 
 **Faster Turnip frame delivery (Adreno, experimental).** With Turnip graphics, the game waited for the GPU to finish each frame and then copied the whole picture through the display connection before it could start the next one. **Client options → Faster Turnip frame delivery** hands each frame to a background thread instead: the GPU copies it into cached memory, the game continues, and the thread sends it to the display through shared memory. It is off by default and has not run on a phone yet; turn it off if the picture freezes or stays black. It appears only on Adreno phones such as the Thor. Details: [PRESENTATION-0.4.1.md](docs/PRESENTATION-0.4.1.md).

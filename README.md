@@ -1,12 +1,14 @@
 # UO Memento Mobile
 
-## Official release 0.4.1
+## Official release 0.4.2
 
-[Download the APK](https://github.com/Russianranger/uo-android-launcher/releases/download/v0.4.1/UO-Memento-Mobile-0.4.1.apk) · [Release and checksums](https://github.com/Russianranger/uo-android-launcher/releases/tag/v0.4.1) · [Instructions](docs/UO-Memento-Mobile-0.4.1-Instructions.txt)
+[Download the APK](https://github.com/Russianranger/uo-android-launcher/releases/download/v0.4.2/UO-Memento-Mobile-0.4.2.apk) · [Release and checksums](https://github.com/Russianranger/uo-android-launcher/releases/tag/v0.4.2) · [Instructions](docs/UO-Memento-Mobile-0.4.2-Instructions.txt)
 
-**Faster Turnip frame delivery (Adreno, experimental).** **Client options → Faster Turnip frame delivery** lets the game start its next frame while the GPU finishes the last one: a background thread sends finished frames to the display through shared memory instead of the game waiting for the GPU and copying each frame itself. Off by default and not yet tested on a phone ([details](docs/PRESENTATION-0.4.1.md)).
+**Typed chat commands keep every letter.** The in-game **Keyboard** dialog sent `-syncfps` as `cfps`: TazUO clears its chat box when it acts on a chat prefix such as `-`, `/` or `: `, and the letters typed together with the prefix went with it. The dialog now pauses briefly after a prefix, as a person typing would. TazUO's "monitor supports 60 fps" notice is expected at the 30 FPS target; change the rate in **Client options → Game & display target**, not with `-syncfps`.
 
-**Capture frames as they arrive.** Native Surface grabs each new frame as soon as the game draws it, at most at your display target, instead of on a fixed timer. On by default; turn it off in Client options to compare.
+**Faster Turnip frame delivery (Adreno, experimental, 0.4.1).** **Client options → Faster Turnip frame delivery** lets the game start its next frame while the GPU finishes the last one: a background thread sends finished frames to the display through shared memory instead of the game waiting for the GPU and copying each frame itself. Off by default. On an AYN Thor it cut the game's time to present a frame from 5.6 ms to 1.3 ms at the same 30 FPS ([details](docs/PRESENTATION-0.4.1.md)).
+
+**Capture frames as they arrive (0.4.1).** Native Surface grabs each new frame as soon as the game draws it, at most at your display target, instead of on a fixed timer. On by default; turn it off in Client options to compare.
 
 **Guided Build tab (0.4.0).** **Build** lists setup in order: realm runtime, Mono compiler, pull and build the server, import the client, client runtime and .NET. Finished steps show a checkmark read from what is installed, so they stay when you leave and come back; **Back to Play** returns to the launch panel. Pull & update world and the offline imports now live in Build.
 
