@@ -1,3 +1,13 @@
+# UO Memento Mobile 0.4.1 — Faster Turnip frame delivery and change-timed capture
+
+**Faster Turnip frame delivery (Adreno, experimental).** With Turnip graphics, the game waited for the GPU to finish each frame and then copied the whole picture through the display connection before it could start the next one. **Client options → Faster Turnip frame delivery** hands each frame to a background thread instead: the GPU copies it into cached memory, the game continues, and the thread sends it to the display through shared memory. It is off by default and has not run on a phone yet; turn it off if the picture freezes or stays black. It appears only on Adreno phones such as the Thor. Details: [PRESENTATION-0.4.1.md](docs/PRESENTATION-0.4.1.md).
+
+**Capture frames as they arrive.** Native Surface used to grab the screen on a fixed 30 or 60 Hz timer, so a new frame could wait most of an interval and some frames were shown twice or skipped. It now grabs each frame as soon as the game draws it, still at most at your display target. This is on by default for every graphics option; turn it off in Client options to compare.
+
+**Measuring it.** With Cold-load timing on, support logs record how long presenting takes, and with the new option on, `TURNIP_PRESENT` lines record the background thread's timings. Send one export with the option off and one with it on, from the same route.
+
+0.4.1 installs over 0.4.0 and 0.3.x with the same permanent key, and keeps your world and settings.
+
 # UO Memento Mobile 0.4.0 — Guided Build tab and experimental Mali graphics
 
 **Build, one step at a time.** A new **Build** tab gathers setup in order: install the realm runtime, prepare the Mono compiler, pull and build the server, import your Memento client, install the client runtime and prepare .NET. Each finished step shows a checkmark and folds away; the next step is highlighted. The checkmarks come from what is installed, so they stay when you leave the app, restart it or restore a session backup. **Back to Play** returns to the launch panel. A new or unfinished installation opens on Build, and a missing prerequisite during Play now points to its step. Pull & update world and the offline imports moved here from Realm and Client; Server settings and Client options stay where they were.

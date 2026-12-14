@@ -46,7 +46,7 @@ for mode in ('shared-full','shared-regions','fallback-full','fallback-regions','
         assert totals['change_waits']>=20 and totals['change_wakes']>=(0 if mode=='fallback-regions' else 1), totals
         print('CAPTURE_ON_CHANGE_OK',mode,{k:totals[k] for k in ('requests','change_waits','change_wakes')})
     frames={key:sum(r[key] for r in reports) for key in ('region_frames','pixel_bytes','full_frame_bytes')}
-    if mode.endswith('regions'):
+    if '-regions' in mode:
         assert frames['region_frames']>=4 and frames['pixel_bytes']<frames['full_frame_bytes'], frames
     else:
         assert frames['region_frames']==0 and frames['pixel_bytes']==frames['full_frame_bytes'], frames

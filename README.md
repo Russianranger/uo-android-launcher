@@ -1,12 +1,16 @@
 # UO Memento Mobile
 
-## Official release 0.4.0
+## Official release 0.4.1
 
-[Download the APK](https://github.com/Russianranger/uo-android-launcher/releases/download/v0.4.0/UO-Memento-Mobile-0.4.0.apk) · [Release and checksums](https://github.com/Russianranger/uo-android-launcher/releases/tag/v0.4.0) · [Instructions](docs/UO-Memento-Mobile-0.4.0-Instructions.txt)
+[Download the APK](https://github.com/Russianranger/uo-android-launcher/releases/download/v0.4.1/UO-Memento-Mobile-0.4.1.apk) · [Release and checksums](https://github.com/Russianranger/uo-android-launcher/releases/tag/v0.4.1) · [Instructions](docs/UO-Memento-Mobile-0.4.1-Instructions.txt)
 
-**Guided Build tab.** **Build** lists setup in order: realm runtime, Mono compiler, pull and build the server, import the client, client runtime and .NET. Finished steps show a checkmark read from what is installed, so they stay when you leave and come back; **Back to Play** returns to the launch panel. Pull & update world and the offline imports now live in Build.
+**Faster Turnip frame delivery (Adreno, experimental).** **Client options → Faster Turnip frame delivery** lets the game start its next frame while the GPU finishes the last one: a background thread sends finished frames to the display through shared memory instead of the game waiting for the GPU and copying each frame itself. Off by default and not yet tested on a phone ([details](docs/PRESENTATION-0.4.1.md)).
 
-**Experimental Mali support.** On phones without an Adreno GPU, such as Pixels, **Client options → Experimental Mali support** runs VirGL through ANGLE on the phone's Vulkan driver. It is opt-in, untested on Mali so far, and never shown on Adreno phones, whose graphics are unchanged ([details](docs/MALI-0.4.0.md)).
+**Capture frames as they arrive.** Native Surface grabs each new frame as soon as the game draws it, at most at your display target, instead of on a fixed timer. On by default; turn it off in Client options to compare.
+
+**Guided Build tab (0.4.0).** **Build** lists setup in order: realm runtime, Mono compiler, pull and build the server, import the client, client runtime and .NET. Finished steps show a checkmark read from what is installed, so they stay when you leave and come back; **Back to Play** returns to the launch panel. Pull & update world and the offline imports now live in Build.
+
+**Experimental Mali support (0.4.0).** On phones without an Adreno GPU, such as Pixels, **Client options → Experimental Mali support** runs VirGL through ANGLE on the phone's Vulkan driver. It is opt-in, untested on Mali so far, and never shown on Adreno phones, whose graphics are unchanged ([details](docs/MALI-0.4.0.md)).
 
 **Wine setup fix for Android 16 and later (0.3.2).** Wine no longer stops with `failed to set … protection on … ntdll.dll … noexec filesystem?` on devices that enforce Android's app memory rules, such as a Pixel 9 Pro. Every remaining source of hard links was also audited. Turnip graphics now say at once when a device has no Adreno GPU ([cause and qualification](docs/CLIENT-PREFIX-0.3.2.md)). 0.3.2 installs over 0.3.0 and 0.3.1 and keeps your world.
 

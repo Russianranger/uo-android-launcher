@@ -46,8 +46,10 @@ run() {
 run driver-fifo fifo
 run layer-fifo fifo VK_LAYER_PATH="$work/layer" VK_INSTANCE_LAYERS=$layer PROBE_LAYER=1
 run layer-immediate immediate VK_LAYER_PATH="$work/layer" VK_INSTANCE_LAYERS=$layer PROBE_LAYER=1
-run validated-below fifo VK_LAYER_PATH="$work/layer" VK_INSTANCE_LAYERS=$layer:$validation PROBE_LAYER=1 PROBE_DEBUG_UTILS=1
-run validated-above immediate VK_LAYER_PATH="$work/layer" VK_INSTANCE_LAYERS=$validation:$layer PROBE_LAYER=1 PROBE_DEBUG_UTILS=1
+# VK_LAYER_PATH replaces the search path, so name the system layer folder too.
+system_layers=/usr/share/vulkan/explicit_layer.d
+run validated-below fifo VK_LAYER_PATH="$work/layer:$system_layers" VK_INSTANCE_LAYERS=$layer:$validation PROBE_LAYER=1 PROBE_DEBUG_UTILS=1
+run validated-above immediate VK_LAYER_PATH="$work/layer:$system_layers" VK_INSTANCE_LAYERS=$validation:$layer PROBE_LAYER=1 PROBE_DEBUG_UTILS=1
 run disabled fifo VK_LAYER_PATH="$work/layer" VK_INSTANCE_LAYERS=$layer MEMENTO_TURNIP_PRESENT_DISABLE=1
 PROBE="$work/probe-sanitized" run sanitized immediate VK_LAYER_PATH="$work/sanitized" VK_INSTANCE_LAYERS=$layer PROBE_LAYER=1 \
   ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1
