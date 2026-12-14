@@ -91,7 +91,7 @@ public final class MainActivity extends Activity {
     }
     private void awaitServer()throws Exception {
         JSONObject state=realm("state",new JSONObject());requireIdle(state);
-        if(!state.optBoolean("mono_ready"))throw new IOException("Open Realm setup and prepare the Mono compiler first");
+        if(!state.optBoolean("mono_ready"))throw new IOException("Open Build and prepare the Mono compiler first");
         if(state.optBoolean("ready"))return;
         String jobId=state.optBoolean("running")?null:realm("server_start",new JSONObject()).getString("id");
         long deadline=android.os.SystemClock.elapsedRealtime()+660000;int dropped=0;
@@ -138,16 +138,31 @@ public final class MainActivity extends Activity {
         }
         throw new IOException("Client is still preparing its display. Check the Journal, then use Return to client when ready.");
     }
+    /** Build tab checkmarks: read from installed files so they survive restarts. */
+    private JSONObject setupState()throws Exception {
+        boolean installed=SetupProgress.runtime(runtime.rootfs),mono=SetupProgress.mono(runtime.rootfs),built=SetupProgress.server(runtime.work);
+        boolean imported=SetupProgress.client(runtime.work),clientRuntime=client.installed();
+        JSONObject info=null,build=null;
+        if(imported)try{info=ClientRuntime.json(new File(runtime.work,"client/current/memento-client.json"));}catch(Exception unreadable){imported=false;}
+        if(built)try{build=ClientRuntime.json(new File(runtime.work,"server/memento-build.json"));}catch(Exception unreadable){build=null;}
+        boolean dotnet=SetupProgress.dotnet(runtime.work,imported,info!=null&&info.optBoolean("self_contained"));
+        JSONObject out=new JSONObject().put("runtime",installed).put("mono",mono).put("server",built).put("client",imported)
+            .put("client_runtime",clientRuntime).put("dotnet",dotnet).put("next",SetupProgress.next(installed,mono,built,imported,clientRuntime,dotnet));
+        if(build!=null)out.put("build",new JSONObject().put("revision",build.optString("revision")).put("ref",build.optString("ref")));
+        if(info!=null)out.put("client_info",new JSONObject().put("executable",info.optString("executable")).put("architecture",info.optString("architecture"))
+            .put("self_contained",info.optBoolean("self_contained")).put("dotnet_version",info.optString("dotnet_version")));
+        return out;
+    }
     private JSONObject launchSession(boolean withClient,JSONObject options)throws Exception {
         LaunchSequence.run(new LaunchSequence.Host(){
             public void checkSetup(boolean includeClient)throws Exception {
-                if(!runtime.installed())throw new IOException("Open Realm setup and install the realm runtime first");
-                if(!new File(runtime.work,"server/WorldLinux.exe").isFile())throw new IOException("Open Realm setup and pull & update the world first");
+                if(!runtime.installed())throw new IOException("Open Build and install the realm runtime first");
+                if(!new File(runtime.work,"server/WorldLinux.exe").isFile())throw new IOException("Open Build and pull & build the server first");
                 if(includeClient){
-                    if(!client.installed())throw new IOException("Open Client setup and install the FEX client runtime first");
+                    if(!client.installed())throw new IOException("Open Build and install the client runtime first");
                     File metadata=new File(client.client,"memento-client.json");
-                    if(!metadata.isFile())throw new IOException("Open Client setup and import the complete Memento client first");
-                    if(!ClientRuntime.json(metadata).optBoolean("self_contained")&&!new File(client.dotnet,"dotnet.exe").isFile())throw new IOException("Open Client setup and prepare the required .NET runtime first");
+                    if(!metadata.isFile())throw new IOException("Open Build and import the complete Memento client first");
+                    if(!ClientRuntime.json(metadata).optBoolean("self_contained")&&!new File(client.dotnet,"dotnet.exe").isFile())throw new IOException("Open Build and prepare the required .NET runtime first");
                     if(client.busy)throw new IOException("Finish the current client setup task first");
                 }
             }
@@ -242,7 +257,7 @@ public final class MainActivity extends Activity {
                     runtime.session.cancellable=java.util.Arrays.asList("session_play","server_start").contains(operation);
                 }
                 switch(operation){
-                    case "native_state":result=runtime.nativeState();break;
+                    case "native_state":result=runtime.nativeState().put("setup",setupState());break;
                     case "client_native_state":result=client.state();break;
                     case "runtime_install":service();runtime.installOnline();result=runtime.nativeState();break;
                     case "runtime_start":service();runtime.start();result=runtime.nativeState();break;

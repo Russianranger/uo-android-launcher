@@ -30,7 +30,22 @@ The optional installation action downloads the [Microsoft DirectX End-User Runti
 
 The APK builds VirGL renderer 1.3.0 (MIT) and statically links libepoxy 1.5.10
 (MIT). It calls Android's public EGL/GLES libraries; no proprietary graphics
-driver, ANGLE binary, Termux application or EverQuest asset is distributed.
+driver, Termux application or EverQuest asset is distributed.
+
+Since 0.4.0, a second build of the same server, `libvirgl-angle-server.so`, serves
+the opt-in Experimental Mali support. Its libepoxy carries a small patch
+(`native/epoxy-patches/`) that lets the server load EGL/GLES from an absolute path.
+With that option it loads [ANGLE](https://chromium.googlesource.com/angle/angle/+/f09a19cebdaf04bddcd3101e9783207cb5cf3e13)
+(commit `f09a19cebdaf04bddcd3101e9783207cb5cf3e13`, BSD-3-Clause; parts of ANGLE
+and its bundled dependencies are Apache-2.0, MIT and other permissive licenses,
+listed in ANGLE's source tree). The ANGLE libraries in the APK
+(`libEGL_angle.so`, `libGLESv2_angle.so` and companions) are Termux's
+`angle-android` 2.1.24923-f09a19ce-2 build (Vulkan backend), fetched by
+`scripts/fetch-angle.py` from Termux's signed repository and verified against the
+keys in `native/angle/termux-keyring/`. The build recipe is
+[termux-packages angle-android](https://github.com/termux/termux-packages/tree/1e6ed3cb18671944a9fc546e1f0febb84a0a848f/packages/angle-android).
+ANGLE's license, `Copyright 2018 The ANGLE Project Authors`, is reproduced in
+full in the APK as `assets/ANGLE-LICENSE.txt` and in `native/angle/LICENSE`.
 Source archives, the build script, launcher, Android patches and license files
 are included in the published launcher-sources archive.
 

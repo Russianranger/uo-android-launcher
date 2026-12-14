@@ -37,7 +37,7 @@ public final class ClientActivity extends Activity implements CompanionActionsVi
         try {
             JSONObject state=runtime.state(),launch=state.optJSONObject("launch");
             String phase=launch==null?runtime.status:launch.optString("phase").replace('_',' ');
-            if(!runtime.alive())phase="Client stopped · return to Client tab to launch again";
+            if(!runtime.alive())phase="Client stopped · return to the launcher to play again";
             String companionNote=companion==null?"":companion.clientStatus(launch);
             if(launch!=null&&launch.has("error"))phase=launch.optString("error");
             if(displayError!=null&&(launch==null||!launch.has("error")))phase=displayError;

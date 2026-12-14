@@ -27,14 +27,18 @@ final class GraphicsBridge {
         },"client-gpu-log");reader.setDaemon(true);reader.start();
     }
     boolean alive(){return process.isAlive();}
-    static GraphicsBridge start(File executable,File socket,File log)throws Exception {
+    static GraphicsBridge start(File executable,File socket,File log)throws Exception {return start(executable,socket,log,null);}
+    /** angleDir: experimental Mali support loads ANGLE's EGL/GLES from there; null keeps Android's own driver. */
+    static GraphicsBridge start(File executable,File socket,File log,File angleDir)throws Exception {
         if(!executable.canExecute())throw new IOException("GPU bridge is missing from this APK; choose Software graphics");
         if(socket.getAbsolutePath().getBytes(java.nio.charset.StandardCharsets.UTF_8).length>=108)
             throw new IOException("The private GPU socket path is too long; choose Software graphics");
         socket.getParentFile().mkdirs();log.getParentFile().mkdirs();Files.deleteIfExists(socket.toPath());
         if(log.exists())Files.move(log.toPath(),new File(log.getParentFile(),"client-gpu.previous.log").toPath(),java.nio.file.StandardCopyOption.REPLACE_EXISTING);
         Files.deleteIfExists(new File(log.getParentFile(),"client-gpu.overflow.log").toPath());
-        ProcessBuilder builder=new ProcessBuilder(executable.getAbsolutePath(),"--use-egl-surfaceless","--use-gles","--multi-clients","--socket-path",socket.getAbsolutePath());
+        java.util.List<String> command=new java.util.ArrayList<>(java.util.Arrays.asList(executable.getAbsolutePath(),"--use-egl-surfaceless","--use-gles","--multi-clients","--socket-path",socket.getAbsolutePath()));
+        if(angleDir!=null){command.add("--angle-dir");command.add(angleDir.getAbsolutePath());}
+        ProcessBuilder builder=new ProcessBuilder(command);
         builder.directory(socket.getParentFile());builder.redirectErrorStream(true);
         // Android's native EGL loader must use its own graphics driver.
         for(String key:new String[]{"GALLIUM_DRIVER","LIBGL_ALWAYS_SOFTWARE","LD_PRELOAD"})builder.environment().remove(key);

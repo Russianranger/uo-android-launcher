@@ -2,6 +2,10 @@
 set -euo pipefail
 repo_root="$(cd "$(dirname "$0")/.." && pwd)"
 target="${1:-android}"
+# Optional APK library name. The experimental Mali build is libvirgl-angle-server.so;
+# the shipped libvirgl-server.so stays the pinned prebuilt from prepare-assets.py.
+output_name="${2:-libvirgl-server.so}"
+case "$output_name" in lib*.so) ;; *) echo "Output must be named lib*.so" >&2; exit 2;; esac
 native="$repo_root/runtime-work/native"
 mkdir -p "$native"
 download() {
@@ -15,6 +19,12 @@ build="$native/virgl-$target"
 mkdir -p "$build/source" "$build/epoxy"
 tar --no-same-owner -xzf "$native/virglrenderer-1.3.0.tar.gz" --strip-components=1 -C "$build/source"
 tar --no-same-owner -xzf "$native/libepoxy-1.5.10.tar.gz" --strip-components=1 -C "$build/epoxy"
+if [ "$target" = android ]; then
+    # epoxy_set_library_paths() lets the server load ANGLE (--angle-dir); defaults are unchanged.
+    for patch in "$repo_root"/native/epoxy-patches/*.patch; do
+        patch -d "$build/epoxy" -p1 --forward < "$patch"
+    done
+fi
 for patch in "$repo_root"/native/virgl-patches/*.patch; do
     # Linux has timespec_get; this compatibility patch is only for older Android.
     if [ "$target" != android ] && [[ "$patch" == *0010-* ]]; then continue; fi
@@ -56,7 +66,7 @@ else
 fi
 ninja -C "$build/out" -j2
 if [ "$target" = android ]; then
-    output="$repo_root/app/src/main/jniLibs/arm64-v8a/libvirgl-server.so"
+    output="$repo_root/app/src/main/jniLibs/arm64-v8a/$output_name"
     mkdir -p "$(dirname "$output")"
     cp "$build/out/vtest/virgl_test_server" "$output"
     "$llvm/llvm-strip" "$output"

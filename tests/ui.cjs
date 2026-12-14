@@ -14,12 +14,13 @@ const settingsFixture=JSON.parse(require('child_process').execFileSync('python3'
  await page.addInitScript((settingsFixture)=>{
   window.settingsFixture=settingsFixture;window.mockJobs=[];window.backupReport=[{name:'memento-world-2.zip',file:'exports/memento-world-2.zip',bytes:2000,created_at:1790871000,reason:'Before restore'},{name:'memento-world-1.zip',file:'exports/memento-world-1.zip',bytes:1000,created_at:1790870000,reason:'Manual backup',exported_at:1790870100}];
   window.sessionBackupReport=JSON.parse(localStorage.getItem('mock-native-session-backups')||'[]');window.sessionPreview={file:'85e774ed-5192-4fd2-a402-19a9d1ae0f45.zip',name:'complete-session.zip',created_at:1790870200,bytes:9000,unpacked_bytes:18000,files:34,components:['realm runtime','FEX client runtime','server source','world saves','client','Wine prefix','controller mappings','launcher settings'],ui:{launch:{runtime_backend:'fex-arm64ec-1',pacing_revision:1,renderer:'virgl',resolution:'1024x768',presentation_mode:'rfb',display_fps:30,audio:true,smooth_audio:true,dirty_regions:true,gump_space:false},source:{source:'fork',ref:'restored-tag'}}};
+  window.setupReport=JSON.parse(localStorage.getItem('mock-setup')||'null');window.gpuReport=JSON.parse(localStorage.getItem('mock-gpu')||'null');
   window.calls=[];window.Memento={call(id,op,args){window.calls.push({op,args:JSON.parse(args)});let result={};
    if(op==='session_play'&&window.holdSession){window.nativeReport={session_busy:true,session_cancellable:true,session_seconds:12,session_status:'Starting server · waiting for the world to be ready…'};window.heldSession=id;return;}
    if(op==='session_play'&&window.sessionFailure){setTimeout(()=>window.nativeReply(id,{ok:false,error:window.sessionFailure}),0);return;}
    if(op==='client_start'||op==='session_play')window.clientActive=true;
-   if(op==='native_state')result={alive:true,installed:true,status:'Realm runtime ready',version:'0.2.16',free_bytes:24*1073741824,...window.nativeReport};
-   if(op==='client_native_state')result={alive:!!window.clientActive,display_ready:!!window.clientActive,installed:true,status:'TazUO is ready to launch.',launch:{sdl_graphics:window.graphicsReport,companion:window.companionReport}};
+   if(op==='native_state')result={alive:true,installed:true,status:'Realm runtime ready',version:'0.2.16',free_bytes:24*1073741824,...(window.setupReport?{setup:structuredClone(window.setupReport)}:{}),...window.nativeReport};
+   if(op==='client_native_state')result={alive:!!window.clientActive,display_ready:!!window.clientActive,installed:true,status:'TazUO is ready to launch.',...(window.gpuReport?{gpu:structuredClone(window.gpuReport)}:{}),launch:{sdl_graphics:window.graphicsReport,companion:window.companionReport,...(typeof window.maliLaunch==='boolean'?{mali_angle:window.maliLaunch}:{})}};
    if(op==='state')result={running:false,ready:false,build:{revision:'916d1ec666376ef44366c986befa3200deb93eb0',ref:'main'},server_source:window.serverSource||null,client:{executable:'Client/TazUO.exe',architecture:'x64',dotnet_version:'10.0.0'},jobs:[],...window.realmReport};
    if(op==='state')result.jobs=[...result.jobs,...window.mockJobs];
    if(op==='backups')result={entries:window.backupReport,total_bytes:window.backupReport.reduce((sum,entry)=>sum+entry.bytes,0)};
@@ -53,7 +54,7 @@ const settingsFixture=JSON.parse(require('child_process').execFileSync('python3'
  await page.goto('https://app.memento.local/index.html');await page.waitForTimeout(200);
  if(await page.title()!=='UO Memento Mobile')throw Error('App name missing from launcher');
  // Source selection defaults upstream, persists independently, and sends only the selected source.
- await page.locator('#realm-setup > summary').click();
+ await page.locator('[data-tab="build"]').click();
  if(await page.locator('#source-kind').inputValue()!=='upstream'||await page.locator('#custom-source').isVisible())throw Error('Upstream must be the default source');
  if(!await page.locator('[data-action="compile_server"]').isDisabled())throw Error('Compilation is enabled without staged server source');
  if(!await page.locator('#preserve-accounts').isChecked())throw Error('Preserve old accounts must default on');
@@ -88,7 +89,7 @@ const settingsFixture=JSON.parse(require('child_process').execFileSync('python3'
  await page.locator('[data-action="pull_compile"]').click();
  await page.waitForFunction(()=>window.calls.some(call=>call.op==='pull_compile'&&call.args.repository==='https://gitlab.com/example/group/memento.git'&&call.args.source==='custom'));
  await page.locator('#source-repository').fill('https://github.com/example/offline-memento.git');
- await page.reload();await page.locator('#realm-setup > summary').click();
+ await page.reload();await page.locator('[data-tab="build"]').click();
  if(await page.locator('#source-kind').inputValue()!=='custom'||await page.locator('#source-ref').inputValue()!=='custom-branch'||await page.locator('#source-repository').inputValue()!=='https://github.com/example/offline-memento.git')throw Error('Server source preferences did not persist');
  // Importing offline server source stages it; compilation is an explicit separate operation.
  await page.locator('#server-offline > summary').click();
@@ -99,8 +100,9 @@ const settingsFixture=JSON.parse(require('child_process').execFileSync('python3'
  await page.locator('[data-action="compile_server"]').click();
  await page.waitForFunction(()=>window.calls.some(call=>call.op==='compile_server'&&call.args.preserve_accounts===true&&Object.keys(call.args).length===1));
  if(!await page.locator('#build-info').textContent().then(text=>text.includes('916d1ec66637')))throw Error('Source controls lost the installed build report');
- await page.locator('#realm-setup > summary').click();
  fs.mkdirSync('ui-reports',{recursive:true});
+ await page.screenshot({path:'ui-reports/build-landscape.png',fullPage:true});
+ await page.locator('[data-tab="realm"]').click();
  await page.screenshot({path:'ui-reports/realm-landscape.png',fullPage:true});
  await page.locator('[data-tab="client"]').click();
  if(await page.locator('#client-options').evaluate(node=>node.open))throw Error('Client options must start collapsed');
@@ -207,9 +209,9 @@ const settingsFixture=JSON.parse(require('child_process').execFileSync('python3'
  if(!await page.evaluate(()=>JSON.parse(localStorage.getItem('launch')).gump_space))throw Error('Launch option missing');
  await page.screenshot({path:'ui-reports/client-landscape.png',fullPage:true});
  await page.setViewportSize({width:412,height:915});await page.screenshot({path:'ui-reports/client-phone.png',fullPage:true});
- for(const tab of ['realm','client','saves','journal']){
+ for(const tab of ['build','realm','client','saves','journal']){
   await page.locator(`[data-tab="${tab}"]`).click();
-  if(!await page.evaluate(tab=>document.body.dataset.scene===tab&&getComputedStyle(document.querySelector('#'+tab+' .scene-card')).backgroundImage.includes('background-'+tab+'.png'),tab))throw Error(tab+' background missing');
+  if(!await page.evaluate(tab=>document.body.dataset.scene===tab&&getComputedStyle(document.querySelector('#'+tab+' .scene-card')).backgroundImage.includes('background-'+(tab==='build'?'realm':tab)+'.png'),tab))throw Error(tab+' background missing');
   if(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1))throw Error(tab+' overflows narrow viewport');
  }
  // A held native Play request owns startup; every competing mutation stays disabled.
@@ -228,10 +230,12 @@ const settingsFixture=JSON.parse(require('child_process').execFileSync('python3'
  await page.evaluate(()=>{window.holdSession=false;window.nativeReport={session_busy:false};window.nativeReply(window.heldSession,{ok:true,result:{message:'Your world is ready.'}});});
  await page.waitForFunction(()=>!document.querySelector('[data-action="session_play"]').disabled);
  // Failed prerequisites reveal the right setup section and never try to open a display.
- await page.evaluate(()=>{window.calls=[];window.sessionFailure='Open Client setup and install the FEX client runtime first';});
+ await page.evaluate(()=>{window.calls=[];window.sessionFailure='Open Build and install the client runtime first';});
  await page.locator('[data-action="session_play"]').click();
- await page.waitForFunction(()=>document.getElementById('client-setup').open&&document.getElementById('notice').classList.contains('error'));
- if(!await page.locator('#client').evaluate(node=>node.classList.contains('active')))throw Error('Client setup error did not select Client tab');
+ await page.waitForFunction(()=>document.getElementById('build').classList.contains('active')&&document.getElementById('build-client_runtime').classList.contains('attention')&&document.getElementById('notice').classList.contains('error'));
+ if(await page.locator('#launch-panel').isVisible())throw Error('Build should focus on its steps, not the Play panel');
+ await page.locator('#build-play').click();
+ if(!await page.locator('#realm').evaluate(node=>node.classList.contains('active'))||!await page.locator('#launch-panel').isVisible())throw Error('Back to Play did not return to the Play panel');
  if(await page.evaluate(()=>window.calls.some(c=>c.op==='client_view'||c.op==='client_start')))throw Error('Failed startup opened the client');
  await page.evaluate(()=>{window.sessionFailure='';window.realmReport={running:true,ready:false};});
  await page.waitForFunction(async()=>{await refresh();return document.getElementById('server-badge').textContent==='SERVER STARTING';});
@@ -331,9 +335,9 @@ const settingsFixture=JSON.parse(require('child_process').execFileSync('python3'
  if(!await page.evaluate(()=>window.calls.some(call=>call.op==='session_backup_preview'&&call.args.file==='exports/memento-session-before-restore.zip')))throw Error('Stored complete session backup cannot be previewed');
  if(!await page.evaluate(()=>window.calls.every(call=>call.op!=='discard_import'||!call.args.file.startsWith('exports/'))))throw Error('Cancelling catalog preview tried to discard an app session backup');
  if(!await page.locator('#notice').textContent().then(text=>text.includes('restore cancelled')))throw Error('Cancelling a catalog preview reported an error');
- for(const tab of ['realm','client','saves','journal']){
+ for(const tab of ['build','realm','client','saves','journal']){
   await page.locator(`[data-tab="${tab}"]`).click();
-  if(tab==='realm'){await page.locator('#realm-setup').evaluate(node=>node.open=true);await page.locator('#source-kind').selectOption('custom');await page.locator('#source-repository').fill('https://github.com/example/a-long-server-repository-name-for-mobile-layout.git');}
+  if(tab==='build'){await page.locator('#source-kind').selectOption('custom');await page.locator('#source-repository').fill('https://github.com/example/a-long-server-repository-name-for-mobile-layout.git');}
   if(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1))throw Error(tab+' overflows 360px viewport with source/session controls');
  }
  // A recovered native transaction applies its saved preferences once, preserving later edits.
@@ -344,8 +348,8 @@ const settingsFixture=JSON.parse(require('child_process').execFileSync('python3'
  if(!await page.evaluate(()=>{const v=options();return v.companion_enabled===true&&v.companion_page==='journal'&&v.companion_vitals===false&&v.companion_hz===2&&v.gump_space===false;}))throw Error('Recovered session lost the saved companion options');
  await page.locator('[data-tab="journal"]').click();await page.waitForFunction(()=>document.querySelectorAll('#session-backup-list .backup-card').length===2);
  if(!await page.locator('#session-backup-list .exported').count())throw Error('Reopening the app lost complete session export status');
- await page.locator('[data-tab="realm"]').click();
- await page.locator('#realm-setup').evaluate(node=>node.open=true);await page.locator('#source-ref').fill('after-recovery');
+ await page.locator('[data-tab="build"]').click();
+ await page.locator('#source-ref').fill('after-recovery');
  await page.locator('[data-tab="client"]').click();await page.locator('#client-options > summary').click();await page.locator('#renderer').selectOption('virgl');
  await page.evaluate(()=>applySessionUi({launch:{companion_enabled:true,companion_page:'actions',companion_labels:['<b>Heal</b>',{},'a\n\u202eb','x'.repeat(80),null,...Array(10).fill('extra')]}}));
  if(!await page.evaluate(()=>{const v=options(),a=v.companion_labels;return v.companion_page==='actions'&&a.length===12&&a[0]==='<b>Heal</b>'&&a[1]===''&&a[2]==='ab'&&a[3]==='x'.repeat(22)&&a[4]===''&&!document.querySelector('#companion-labels b');}))throw Error('Recovered action labels were not plain, bounded text');
@@ -363,10 +367,79 @@ const settingsFixture=JSON.parse(require('child_process').execFileSync('python3'
  await page.waitForFunction(async()=>{await refresh();return !document.querySelector('[data-action="session_cancel"]').hidden;});
  await page.locator('[data-action="session_cancel"]').click();
  await page.waitForFunction(()=>window.calls.some(call=>call.op==='session_cancel')&&!document.querySelector('[data-action="session_play"]').disabled);
- await page.evaluate(()=>{window.realmReport={running:false,ready:false,jobs:[]};document.getElementById('client-options').open=false;document.getElementById('client-setup').open=false;});
+ await page.evaluate(()=>{window.realmReport={running:false,ready:false,jobs:[]};document.getElementById('client-options').open=false;});
  await page.locator('[data-tab="client"]').click();await page.screenshot({path:'ui-reports/client-phone-collapsed.png',fullPage:true});
  if(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1))throw Error('Collapsed client view overflows phone viewport');
+ // Experimental Mali support: offered only without Adreno, opt-in, selects VirGL and is sent with launches.
+ await page.setViewportSize({width:412,height:915});
+ await page.evaluate(()=>{const v=JSON.parse(localStorage.getItem('launch')||'{}');v.renderer='turnip';v.runtime_backend='fex-arm64ec-1';delete v.mali_angle;localStorage.setItem('launch',JSON.stringify(v));localStorage.setItem('mock-gpu',JSON.stringify({adreno:false,mali:true,angle:true}));});
+ await page.reload();await page.locator('[data-tab="client"]').click();await page.locator('#client-options > summary').click();
+ await page.waitForFunction(()=>document.getElementById('renderer').value==='virgl'&&!document.getElementById('mali-options').hidden);
+ if(!await page.locator('#renderer option[value="turnip"]').evaluate(option=>option.disabled))throw Error('Turnip must be unavailable without an Adreno GPU');
+ if(!await page.locator('#notice').textContent().then(text=>text.includes('no Adreno GPU')))throw Error('The switch away from Turnip was not explained');
+ if(await page.locator('#mali-angle').isChecked()||await page.evaluate(()=>options().mali_angle!==false))throw Error('Experimental Mali support must be opt-in');
+ await page.locator('#renderer').selectOption('software');
+ await page.locator('#mali-angle').check();
+ if(await page.locator('#renderer').inputValue()!=='virgl'||!await page.evaluate(()=>options().mali_angle===true&&JSON.parse(localStorage.getItem('launch')).mali_angle===true))throw Error('Turning on Mali support should select VirGL and be saved');
+ await page.locator('#renderer').selectOption('software');
+ if(!await page.locator('#mali-status').textContent().then(text=>text.includes('only to VirGL')))throw Error('Mali support should say it applies only to VirGL');
+ await page.locator('#renderer').selectOption('virgl');
+ await page.evaluate(()=>{window.calls=[];});
+ await page.locator('[data-action="client_start"]').click();
+ await page.waitForFunction(()=>window.calls.some(c=>c.op==='client_start'&&c.args.mali_angle===true&&c.args.renderer==='virgl'));
+ await page.evaluate(async()=>{window.clientActive=false;window.maliLaunch=true;await refresh();});
+ await page.waitForFunction(()=>document.getElementById('mali-status').textContent.includes('through ANGLE'));
+ await page.locator('#mali-options').screenshot({path:'ui-reports/mali-option-phone.png'});
+ await page.reload();await page.locator('[data-tab="client"]').click();await page.locator('#client-options > summary').click();
+ await page.waitForFunction(()=>!document.getElementById('mali-options').hidden);
+ if(!await page.locator('#mali-angle').isChecked())throw Error('Mali support choice did not persist');
+ // Adreno phones never see the option and keep Turnip.
+ await page.evaluate(()=>{localStorage.setItem('mock-gpu',JSON.stringify({adreno:true,mali:false,angle:true}));});
+ await page.reload();await page.locator('[data-tab="client"]').click();await page.locator('#client-options > summary').click();
+ await page.waitForTimeout(400);
+ if(await page.locator('#mali-options').isVisible()||await page.locator('#renderer option[value="turnip"]').evaluate(option=>option.disabled))throw Error('Adreno phones must keep Turnip and never see Mali support');
+ await page.evaluate(()=>{localStorage.removeItem('mock-gpu');window.maliLaunch=undefined;});
+ // Build: ordered steps, checkmarks read from the native setup report (installed files), foldable finished steps.
+ await page.setViewportSize({width:412,height:915});
+ await page.evaluate(()=>{localStorage.setItem('mock-setup',JSON.stringify({runtime:true,mono:true,server:true,client:false,client_runtime:false,dotnet:false,next:'client',build:{revision:'916d1ec666376ef44366c986befa3200deb93eb0',ref:'main'}}));});
+ await page.reload();
+ await page.waitForFunction(()=>document.getElementById('build').classList.contains('active'));
+ if(await page.locator('#launch-panel').isVisible())throw Error('An unfinished installation should open on Build without the Play panel');
+ for(const step of ['runtime','mono','server'])if(!await page.locator('#build-'+step).evaluate(node=>node.classList.contains('done')&&node.classList.contains('folded')))throw Error(step+' should be checked and folded');
+ if(!await page.locator('#build-client').evaluate(node=>node.classList.contains('next')&&!node.classList.contains('done')))throw Error('Client import should be the next step');
+ if(!await page.locator('#build-progress').textContent().then(text=>text.includes('3 of 6')&&text.includes('Import your Memento client')))throw Error('Build progress summary is wrong');
+ if(!await page.locator('#build-server-state').textContent().then(text=>text.includes('916d1ec66637')&&text.includes('main')))throw Error('Server step lost the installed build');
+ if(!await page.locator('#build-dotnet-state').textContent().then(text=>text.includes('Waiting for step 4')))throw Error('.NET should wait for the client import');
+ if(await page.locator('#source-kind').isVisible())throw Error('A finished step should start folded');
+ await page.locator('#build-server .step-toggle').click();
+ if(!await page.locator('#source-kind').isVisible()||await page.locator('#build-server .step-toggle').textContent()!=='Hide')throw Error('Show did not expand the finished server step');
+ await page.locator('#build-server .step-toggle').click();
+ if(await page.locator('#source-kind').isVisible())throw Error('Hide did not fold the server step');
+ await page.evaluate(async()=>{window.mockJobs=[{id:'import-1',operation:'import_client_zip',status:'running',message:'Importing client · 1200 files',started_at:Date.now()/1000}];await refresh();});
+ if(!await page.locator('#build-client').evaluate(node=>node.classList.contains('busy'))||!await page.locator('#build-client-state').textContent().then(text=>text.includes('1200 files')))throw Error('A running import is not shown on its step');
+ await page.evaluate(async()=>{window.mockJobs=[{id:'import-2',operation:'import_client_zip',status:'error',message:'No TazUO.exe found',error:'No TazUO.exe found'}];await refresh();});
+ if(!await page.locator('#build-client').evaluate(node=>node.classList.contains('error'))||!await page.locator('#build-client-state').textContent().then(text=>text.includes('Last attempt failed: No TazUO.exe found')))throw Error('A failed import is not shown on its step');
+ await page.evaluate(()=>{window.mockJobs=[];});
+ await page.screenshot({path:'ui-reports/build-phone.png',fullPage:true});
+ await page.locator('#build-play').click();
+ if(!await page.locator('#realm').evaluate(node=>node.classList.contains('active'))||!await page.locator('#launch-panel').isVisible())throw Error('Back to Play did not return to Play');
+ if(!await page.locator('#session-status').textContent().then(text=>text.includes('Finish setup in Build')))throw Error('Play should point at the unfinished Build step');
+ await page.locator('#realm [data-open-tab="build"]').click();
+ if(!await page.locator('#build').evaluate(node=>node.classList.contains('active')))throw Error('The Realm pointer did not open Build');
+ // Leaving and returning keeps the checkmarks: the report comes from installed files, not the page.
+ await page.evaluate(()=>{localStorage.setItem('mock-setup',JSON.stringify({runtime:true,mono:true,server:true,client:true,client_runtime:true,dotnet:true,next:'play',build:{revision:'916d1ec666376ef44366c986befa3200deb93eb0',ref:'main'},client_info:{executable:'Client/TazUO.exe',architecture:'x64',self_contained:true}}));});
+ await page.reload();await page.waitForTimeout(400);
+ if(!await page.locator('#realm').evaluate(node=>node.classList.contains('active')))throw Error('A finished installation should open on Play');
+ await page.locator('[data-tab="build"]').click();
+ if(await page.locator('.build-step.done.folded').count()!==6)throw Error('Every finished step should be checked after reopening the app');
+ if(!await page.locator('#build-progress').textContent().then(text=>text.includes('6 of 6')&&text.includes('ready'))||!await page.locator('#build-finish').evaluate(node=>node.classList.contains('ready')))throw Error('A finished build is not reported as ready');
+ if(!await page.locator('#build-dotnet-state').textContent().then(text=>text.includes('Included with your client')))throw Error('A self-contained client should report its bundled .NET');
+ await page.setViewportSize({width:360,height:800});
+ for(const step of ['server','client'])await page.locator('#build-'+step+' .step-toggle').click();
+ if(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1))throw Error('Build overflows a 360px screen');
+ await page.screenshot({path:'ui-reports/build-complete-phone.png',fullPage:true});
+ await page.evaluate(()=>{localStorage.removeItem('mock-setup');});
  if(errors.length)throw Error(errors.join('\n'));
- console.log('Client options, Thor second screen preferences, guarded Play, source selection and offline compile, save-data backups, complete session backup/restore and recovery, settings, and 360px/phone/landscape layouts passed');
+ console.log('Build steps and checkmarks, experimental Mali option, client options, Thor second screen preferences, guarded Play, source selection and offline compile, save-data backups, complete session backup/restore and recovery, settings, and 360px/phone/landscape layouts passed');
  await browser.close();
 })().catch(e=>{console.error(e);process.exit(1)});

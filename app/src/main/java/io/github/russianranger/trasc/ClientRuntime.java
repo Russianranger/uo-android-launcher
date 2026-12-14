@@ -40,6 +40,8 @@ final class ClientRuntime {
     JSONObject state()throws Exception{
         boolean running=alive();
         JSONObject out=new JSONObject().put("runtime_backend",RUNTIME_ID).put("installed",installed()).put("alive",running).put("busy",busy).put("status",status).put("display_ready",false);
+        out.put("gpu",new JSONObject().put("adreno",GpuSupport.adreno()).put("mali",GpuSupport.mali())
+            .put("angle",GpuSupport.angleAvailable(new File(context.getApplicationInfo().nativeLibraryDir))));
         File f=new File(run,"status.json");
         if(f.isFile())try{
             JSONObject launch=json(f);
@@ -77,7 +79,7 @@ final class ClientRuntime {
     }
     synchronized JSONObject start(JSONObject options)throws Exception{
         if(alive()||busy)throw new IOException("Client is already open or busy");
-        if(!installed())throw new IOException("Install the FEX client runtime in the Client tab first");
+        if(!installed())throw new IOException("Open Build and install the client runtime first");
         if(server.alive()){
             JSONArray jobs=server.request("state",new JSONObject()).getJSONObject("result").getJSONArray("jobs");
             for(int i=0;i<jobs.length();i++){JSONObject job=jobs.getJSONObject(i);if(Arrays.asList("queued","running").contains(job.optString("status")))throw new IOException("Wait for the current realm/import task to finish");}
@@ -92,8 +94,15 @@ final class ClientRuntime {
             // Turnip drives Qualcomm Adreno GPUs through /dev/kgsl-3d0. Without one (a Pixel's
             // Mali GPU, for example) it cannot start, so say so before Wine and Vulkan fail.
             if(renderer.equals("turnip")&&!new File("/dev/kgsl-3d0").exists())
-                throw new IOException("Turnip graphics need a Qualcomm Adreno GPU, and this device has none. In Client options, choose VirGL or Software graphics.");
+                throw new IOException("Turnip graphics need a Qualcomm Adreno GPU, and this device has none. In Client options, choose VirGL, optionally with Experimental Mali support, or Software graphics.");
+            // Experimental Mali support: VirGL through ANGLE on the phone's Vulkan driver.
+            // Opt-in, and never on Adreno phones, whose graphics paths stay unchanged.
+            File natives=new File(context.getApplicationInfo().nativeLibraryDir);
+            boolean maliAngle=GpuSupport.useAngle(renderer,Boolean.TRUE.equals(options.opt("mali_angle")),GpuSupport.adreno());
+            if(maliAngle&&!GpuSupport.angleAvailable(natives))
+                throw new IOException("Experimental Mali support is missing from this APK. Turn it off in Client options.");
             JSONObject request=new JSONObject().put("mode",mode).put("renderer",renderer).put("resolution",resolution).put("presentation_mode",presentation).put("display_fps",fps).put("audio",options.optBoolean("audio",true));
+            request.put("mali_angle",maliAngle);
             String audioDriver=options.optString("audio_driver","wasapi");
             if(!audioDriver.equals("wasapi")&&!audioDriver.equals("directsound"))throw new IOException("Invalid audio driver");
             request.put("audio_driver",audioDriver).put("proot_acceleration",options.optBoolean("proot_acceleration",true));
@@ -120,7 +129,7 @@ final class ClientRuntime {
             request.put("cold_trace",fexOptions&&options.optBoolean("cold_trace",false));
             if(mode.equals("client")){
                 JSONObject info=json(new File(client,"memento-client.json"));
-                if(!info.optBoolean("self_contained")&&!new File(dotnet,"dotnet.exe").isFile())throw new IOException("Prepare the required .NET runtime in the Client tab first");
+                if(!info.optBoolean("self_contained")&&!new File(dotnet,"dotnet.exe").isFile())throw new IOException("Open Build and prepare the required .NET runtime first");
                 request.put("client",info);
             }
             TarExtractor.remove(run);TarExtractor.remove(tmp);run.mkdirs();tmp.mkdirs();prefix.mkdirs();client.mkdirs();dotnet.mkdirs();
@@ -132,7 +141,7 @@ final class ClientRuntime {
             if (companionEnabled) launchRequest.put("companion_session", companionSession);
             RuntimeManager.write(new File(run,"request.json"),launchRequest.toString());
             RuntimeManager.write(new File(root,"etc/hosts"),"127.0.0.1 localhost\n::1 localhost\n");
-            File natives=new File(context.getApplicationInfo().nativeLibraryDir),logs=new File(server.work,"logs");
+            File logs=new File(server.work,"logs");
             // Emulates hard links that Android may deny; see ClientCommand.
             List<String> args=ClientCommand.build(new File(natives,"libproot.so").getPath(),root.getPath(),client.getPath(),dotnet.getPath(),prefix.getPath(),
                 run.getPath(),logs.getPath(),backend.getPath(),tmp.getPath(),ClientCommand.RUNNER);
@@ -142,7 +151,9 @@ final class ClientRuntime {
             // separate; this option applies only to the client process tree.
             if(request.getBoolean("proot_acceleration"))builder.environment().remove("PROOT_NO_SECCOMP");
             builder.environment().put("TRASC_PROOT_REPORT","1");
-            if(renderer.equals("virgl"))graphics=GraphicsBridge.start(new File(natives,"libvirgl-server.so"),new File(tmp,".virgl_test"),new File(logs,"client-gpu.log"));
+            if(renderer.equals("virgl"))graphics=maliAngle
+                ?GraphicsBridge.start(new File(natives,GpuSupport.ANGLE_SERVER),new File(tmp,".virgl_test"),new File(logs,"client-gpu.log"),natives)
+                :GraphicsBridge.start(new File(natives,"libvirgl-server.so"),new File(tmp,".virgl_test"),new File(logs,"client-gpu.log"));
             if(request.getBoolean("audio"))audio=AudioBridge.start(context,new File(run,"audio.sock"),new File(logs,"client-audio.log"),request.getBoolean("smooth_audio"));
             LogRetention.rotate(new File(logs,"client-proot.log"));builder.redirectErrorStream(true);builder.redirectOutput(new File(logs,"client-proot.log"));process=builder.start();status="Starting TazUO with FEX / ARM64EC…";
             RuntimeManager.write(new File(server.work,"client/launch-options.json"),request.toString());

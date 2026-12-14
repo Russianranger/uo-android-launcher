@@ -123,6 +123,7 @@ class Supervisor:
             self.env.pop('VK_LAYER_PATH',None)
         if not isinstance(request.get('cold_trace',False),bool):raise ValueError('Invalid cold-load diagnostics option')
         if not isinstance(request.get('map_metadata_cache',True),bool):raise ValueError('Invalid map metadata cache option')
+        if not isinstance(request.get('mali_angle',False),bool):raise ValueError('Invalid experimental Mali graphics option')
         audio_driver=request.get('audio_driver','wasapi')
         if audio_driver not in ('wasapi','directsound'):raise ValueError('Invalid audio driver')
         # SDL 3 uses AUDIO_DRIVER; SDL 2 and SDL 3's legacy alias use
@@ -131,6 +132,9 @@ class Supervisor:
         self.status['audio_driver']=audio_driver
         self.status['proot_acceleration_requested']=request.get('proot_acceleration',True)
         renderer=request['renderer']
+        # Experimental Mali support changes only the Android-side VirGL server (ANGLE);
+        # the guest still renders through Mesa's virpipe exactly as for VirGL.
+        self.status['mali_angle']=renderer=='virgl' and request.get('mali_angle',False)
         if renderer=='turnip':
             write_json(SESSION/'turnip-icd.json',{'file_format_version':'1.0.0','ICD':{'library_path':str(self.root/'turnip-26.0.0.so'),'api_version':'1.3.0'}})
             self.env.update(VK_ICD_FILENAMES='/session/turnip-icd.json',VK_DRIVER_FILES='/session/turnip-icd.json',

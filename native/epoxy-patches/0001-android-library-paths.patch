@@ -1,0 +1,59 @@
+--- a/include/epoxy/common.h
++++ b/include/epoxy/common.h
+@@ -58,6 +58,14 @@
+ EPOXY_PUBLIC bool epoxy_extension_in_string(const char *extension_list,
+                                             const char *ext);
+ 
++/* UO Memento Mobile: point epoxy at another EGL/GLES implementation, such as
++ * ANGLE, by absolute path. Android only; call before the first EGL or GL call.
++ * NULL leaves a library at its default. */
++EPOXY_PUBLIC void epoxy_set_library_paths(const char *egl_path,
++                                          const char *gles1_path,
++                                          const char *gles2_path,
++                                          const char *gl_path);
++
+ EPOXY_END_DECLS
+ 
+ #endif /* EPOXY_COMMON_H */
+--- a/src/dispatch_common.c
++++ b/src/dispatch_common.c
+@@ -179,10 +179,12 @@
+ #define GLES1_LIB "libGLESv1_CM.so"
+ #define GLES2_LIB "libGLESv2.so"
+ #elif defined(__ANDROID__)
+-#define GLX_LIB "libGLESv2.so"
+-#define EGL_LIB "libEGL.so"
+-#define GLES1_LIB "libGLESv1_CM.so"
+-#define GLES2_LIB "libGLESv2.so"
++/* Mutable so epoxy_set_library_paths() can redirect them; the defaults are
++ * Android's own libraries, as before. */
++static char GLX_LIB[4096] = "libGLESv2.so";
++static char EGL_LIB[4096] = "libEGL.so";
++static char GLES1_LIB[4096] = "libGLESv1_CM.so";
++static char GLES2_LIB[4096] = "libGLESv2.so";
+ #elif defined(_WIN32)
+ #define EGL_LIB "libEGL.dll"
+ #define GLES1_LIB "libGLES_CM.dll"
+@@ -197,6 +199,22 @@
+ #define OPENGL_LIB "libOpenGL.so.0"
+ #endif
+ 
++#if defined(__ANDROID__)
++void
++epoxy_set_library_paths(const char *egl_path, const char *gles1_path,
++                        const char *gles2_path, const char *gl_path)
++{
++    if (egl_path)
++        snprintf(EGL_LIB, sizeof(EGL_LIB), "%s", egl_path);
++    if (gles1_path)
++        snprintf(GLES1_LIB, sizeof(GLES1_LIB), "%s", gles1_path);
++    if (gles2_path)
++        snprintf(GLES2_LIB, sizeof(GLES2_LIB), "%s", gles2_path);
++    if (gl_path)
++        snprintf(GLX_LIB, sizeof(GLX_LIB), "%s", gl_path);
++}
++#endif
++
+ #ifdef __GNUC__
+ #define CONSTRUCT(_func) static void _func (void) __attribute__((constructor));
+ #define DESTRUCT(_func) static void _func (void) __attribute__((destructor));

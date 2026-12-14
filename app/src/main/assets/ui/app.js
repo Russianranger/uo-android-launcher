@@ -52,7 +52,7 @@ function applyCompanionOptions(value){
     shortcutLabels.forEach((input,i)=>input.value=shortcutLabel(labels[i]));
     renderCompanion();
 }
-function options(mode='client'){return{...companionOptions(),runtime_backend:'fex-arm64ec-1',pacing_revision:1,mode,renderer:$('renderer').value,resolution:$('resolution').value,presentation_mode:$('presentation').value,dirty_regions:$('dirty-regions').checked,display_fps:Number($('fps').value),audio:$('audio').checked,smooth_audio:$('smooth-audio').checked,music_cache:$('music-cache').checked,frame_budget:$('frame-budget').checked,map_metadata_cache:$('map-metadata-cache').checked,audio_driver:$('audio-driver').value,proot_acceleration:$('client-acceleration').checked,gump_space:$('gump-space').checked,managed_diagnostics:$('managed-diagnostics').checked,render_trace:$('render-trace').checked,sdl_graphics_fixes:$('sdl-graphics-fixes').checked,cold_trace:$('cold-trace').checked};}
+function options(mode='client'){return{...companionOptions(),runtime_backend:'fex-arm64ec-1',pacing_revision:1,mode,renderer:$('renderer').value,resolution:$('resolution').value,presentation_mode:$('presentation').value,dirty_regions:$('dirty-regions').checked,display_fps:Number($('fps').value),audio:$('audio').checked,smooth_audio:$('smooth-audio').checked,music_cache:$('music-cache').checked,frame_budget:$('frame-budget').checked,map_metadata_cache:$('map-metadata-cache').checked,audio_driver:$('audio-driver').value,proot_acceleration:$('client-acceleration').checked,gump_space:$('gump-space').checked,managed_diagnostics:$('managed-diagnostics').checked,render_trace:$('render-trace').checked,sdl_graphics_fixes:$('sdl-graphics-fixes').checked,cold_trace:$('cold-trace').checked,mali_angle:$('mali-angle').checked};}
 try{const v=JSON.parse(localStorage.getItem('launch')||'{}');if(['wasapi','directsound'].includes(v.audio_driver))$('audio-driver').value=v.audio_driver;$('client-acceleration').checked=v.proot_acceleration!==false;$('music-cache').checked=v.music_cache!==false;$('frame-budget').checked=v.frame_budget!==false;$('map-metadata-cache').checked=v.map_metadata_cache!==false;$('smooth-audio').checked=v.smooth_audio!==false;$('dirty-regions').checked=v.dirty_regions!==false;}catch(_){}
 function saveOptions(){localStorage.setItem('launch',JSON.stringify(options()));}
 try{const v=JSON.parse(localStorage.getItem('launch')||'{}');for(const [key,id]of[['renderer','renderer'],['resolution','resolution'],['presentation_mode','presentation'],['display_fps','fps']])if(v[key]&&(key!=='renderer'||v.runtime_backend==='fex-arm64ec-1')&&(key!=='display_fps'||v.pacing_revision===1))$(id).value=v[key];if(typeof v.audio==='boolean')$('audio').checked=v.audio;}catch(_){}
@@ -61,6 +61,7 @@ try{const v=JSON.parse(localStorage.getItem('launch')||'{}');$('render-trace').c
 try{const v=JSON.parse(localStorage.getItem('launch')||'{}');$('managed-diagnostics').checked=v.runtime_backend==='fex-arm64ec-1'&&v.managed_diagnostics===true;}catch(_){}
 try{const v=JSON.parse(localStorage.getItem('launch')||'{}');$('sdl-graphics-fixes').checked=v.runtime_backend==='fex-arm64ec-1'&&v.sdl_graphics_fixes===true;}catch(_){}
 try{const v=JSON.parse(localStorage.getItem('launch')||'{}');$('cold-trace').checked=v.runtime_backend==='fex-arm64ec-1'&&v.cold_trace===true;}catch(_){}
+try{const v=JSON.parse(localStorage.getItem('launch')||'{}');$('mali-angle').checked=v.mali_angle===true;}catch(_){}
 try{applyCompanionOptions(JSON.parse(localStorage.getItem('launch')||'{}'));}catch(_){applyCompanionOptions({});}
 for(const id of ['companion-enabled','companion-page','companion-vitals','companion-hz']){
     $(id).addEventListener('change',()=>{renderCompanion();saveOptions();});
@@ -69,6 +70,26 @@ $('frame-budget').addEventListener('change',renderCompanion);
 $('gump-space').addEventListener('change',()=>{if($('gump-space').checked)$('resolution').value='1280x720';saveOptions();});
 $('resolution').addEventListener('change',()=>{if($('resolution').value!=='1280x720')$('gump-space').checked=false;saveOptions();});
 for(const id of['renderer','presentation','dirty-regions','fps','audio','audio-driver','smooth-audio','client-acceleration','frame-budget','map-metadata-cache','music-cache','sdl-graphics-fixes','render-trace','managed-diagnostics','cold-trace'])$(id).addEventListener('change',saveOptions);
+$('mali-angle').addEventListener('change',()=>{if($('mali-angle').checked)$('renderer').value='virgl';saveOptions();renderGraphicsOptions();});
+$('renderer').addEventListener('change',()=>renderGraphicsOptions());
+function renderGraphicsOptions(){
+    // Turnip needs an Adreno GPU. Phones without one start on VirGL and may opt into ANGLE.
+    const gpu=clientState.gpu;if(!gpu)return;
+    const turnip=$('renderer').querySelector('option[value="turnip"]');
+    turnip.disabled=!gpu.adreno;
+    turnip.textContent=gpu.adreno?'Turnip 26 · Vulkan · Adreno':'Turnip 26 · Vulkan · needs an Adreno GPU';
+    if(!gpu.adreno&&$('renderer').value==='turnip'){
+        $('renderer').value='virgl';saveOptions();
+        notice('This phone has no Adreno GPU for Turnip, so graphics switched to VirGL. Experimental Mali support is in Client options.');
+    }
+    const offered=!gpu.adreno&&gpu.angle===true;
+    $('mali-options').hidden=!offered;
+    if(!offered)return;
+    const last=clientState.launch,virgl=$('renderer').value==='virgl';
+    let message=$('mali-angle').checked&&!virgl?'Applies only to VirGL graphics.':'';
+    if(!message&&last&&typeof last.mali_angle==='boolean')message=last.mali_angle?'Last launch: VirGL through ANGLE.':'Last launch: VirGL with the phone’s OpenGL ES driver.';
+    if($('mali-status').textContent!==message)$('mali-status').textContent=message;
+}
 function showTab(tab){currentTab=tab;document.body.dataset.scene=tab;document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('active',t.id===tab));document.querySelectorAll('[data-tab]').forEach(b=>{b.classList.toggle('selected',b.dataset.tab===tab);b.setAttribute('aria-pressed',String(b.dataset.tab===tab));});if(tab==='saves'&&typeof loadBackups==='function')loadBackups().catch(e=>notice(e.message,true));if(tab==='journal'&&typeof loadSessionBackups==='function')loadSessionBackups().catch(e=>notice(e.message,true));}
 document.querySelectorAll('[data-tab]').forEach(button=>button.addEventListener('click',()=>{showTab(button.dataset.tab);if(currentTab==='journal')readLog().catch(e=>notice(e.message,true));}));
 function activeJob(){return realmState?.jobs?.find(j=>['queued','running'].includes(j.status));}
@@ -91,9 +112,19 @@ function updateControls(){
     if(typeof managementControls==='function')managementControls(locked);
     if(typeof setupSessionControls==='function')setupSessionControls(locked);
 }
+function setupStepForError(message){
+    if(/required \.NET/i.test(message))return 'dotnet';
+    if(/client runtime|FEX runtime/i.test(message))return 'client_runtime';
+    if(/Memento client/i.test(message))return 'client';
+    if(/Mono compiler/i.test(message))return 'mono';
+    if(/pull & build|update the world|compile the server/i.test(message))return 'server';
+    if(/realm runtime first/i.test(message))return 'runtime';
+    return null;
+}
 function showSetupForError(message){
-    if(/Client setup|client runtime|complete Memento client|required \.NET/i.test(message)){showTab('client');$('client-setup').open=true;}
-    else if(/Realm setup|realm runtime first|Mono compiler|compile the server/i.test(message)){showTab('realm');$('realm-setup').open=true;}
+    // Point a failed prerequisite at its Build step.
+    const step=setupStepForError(message);
+    if(step&&typeof openBuildStep==='function')openBuildStep(step);
 }
 function badge(id,text,ready,starting=false){const node=$(id);node.textContent=text;node.classList.toggle('online',!!ready);node.classList.toggle('starting',!!starting);}
 
@@ -134,6 +165,7 @@ async function refresh(){
         badge('client-badge',clientState.display_ready?'CLIENT READY':clientState.alive?'CLIENT STARTING':'CLIENT OFF',clientState.display_ready,clientState.alive&&!clientState.display_ready);
         $('client-status').textContent=clientState.launch?.error||(clientState.alive?(clientState.launch?.phase||clientState.status):clientState.status);
         renderCompanion();
+        if(typeof renderGraphicsOptions==='function')renderGraphicsOptions();
         const frame=clientState.launch?.frame_budget;
         $('frame-budget-status').textContent=frame?(frame.active?'World loading pacing active (last launch).':frame.action==='unchanged_unrecognized_client'?'This client version was left as imported.':'Original world loading behavior (last launch).'):'';
         const mapMetadata=clientState.launch?.map_metadata_cache;
@@ -156,10 +188,11 @@ async function refresh(){
             if(!state.jobs.length)$('tasks').textContent='No tasks yet.';
         }else{realmState=null;badge('server-badge','SERVER OFFLINE',false);}
         if(typeof renderServerSource==='function')renderServerSource(realmState?.server_source);
+        if(typeof renderBuild==='function')renderBuild();
         if(currentTab==='saves'&&typeof loadBackups==='function')await loadBackups();
         if(nativeState.session_busy)$('session-status').textContent=nativeState.session_status||'Preparing your session…';
         else if(activeJob())$('session-status').textContent=activeJob().message;
-        else if(!activeActions.size)$('session-status').textContent=clientState.display_ready?'Client ready · return to your adventure.':realmState?.ready?'Server online · Play opens your client.':!nativeState.installed?'Open Realm setup to install your runtime.':!clientState.installed?'Open Client setup to install your client runtime.':'Ready when you are. Play opens your runtime, server and client.';
+        else if(!activeActions.size)$('session-status').textContent=clientState.display_ready?'Client ready · return to your adventure.':realmState?.ready?'Server online · Play opens your client.':nativeState.setup&&nativeState.setup.next!=='play'?'Finish setup in Build · next: '+(typeof buildStepTitle==='function'?buildStepTitle(nativeState.setup.next):nativeState.setup.next)+'.':!nativeState.installed?'Open Build to install your runtime.':!clientState.installed?'Open Build to install your client runtime.':'Ready when you are. Play opens your runtime, server and client.';
         const seconds=nativeState.session_busy?nativeState.session_seconds:activeJob()?Math.max(0,Math.floor(Date.now()/1000-(activeJob().started_at||Date.now()/1000))):0;
         $('session-elapsed').textContent=seconds?'Elapsed '+Math.floor(seconds/60)+'m '+seconds%60+'s':'';
         if(typeof restoreProgress==='function')restoreProgress();

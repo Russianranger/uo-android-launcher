@@ -1,10 +1,14 @@
 # UO Memento Mobile
 
-## Official release 0.3.2
+## Official release 0.4.0
 
-[Download the APK](https://github.com/Russianranger/uo-android-launcher/releases/download/v0.3.2/UO-Memento-Mobile-0.3.2.apk) · [Release and checksums](https://github.com/Russianranger/uo-android-launcher/releases/tag/v0.3.2) · [Instructions](docs/UO-Memento-Mobile-0.3.2-Instructions.txt)
+[Download the APK](https://github.com/Russianranger/uo-android-launcher/releases/download/v0.4.0/UO-Memento-Mobile-0.4.0.apk) · [Release and checksums](https://github.com/Russianranger/uo-android-launcher/releases/tag/v0.4.0) · [Instructions](docs/UO-Memento-Mobile-0.4.0-Instructions.txt)
 
-**Wine setup fix for Android 16 and later.** Wine no longer stops with `failed to set … protection on … ntdll.dll … noexec filesystem?` on devices that enforce Android's app memory rules, such as a Pixel 9 Pro. Every remaining source of hard links was also audited. Turnip graphics now say at once when a device has no Adreno GPU ([cause and qualification](docs/CLIENT-PREFIX-0.3.2.md)). 0.3.2 installs over 0.3.0 and 0.3.1 and keeps your world.
+**Guided Build tab.** **Build** lists setup in order: realm runtime, Mono compiler, pull and build the server, import the client, client runtime and .NET. Finished steps show a checkmark read from what is installed, so they stay when you leave and come back; **Back to Play** returns to the launch panel. Pull & update world and the offline imports now live in Build.
+
+**Experimental Mali support.** On phones without an Adreno GPU, such as Pixels, **Client options → Experimental Mali support** runs VirGL through ANGLE on the phone's Vulkan driver. It is opt-in, untested on Mali so far, and never shown on Adreno phones, whose graphics are unchanged ([details](docs/MALI-0.4.0.md)).
+
+**Wine setup fix for Android 16 and later (0.3.2).** Wine no longer stops with `failed to set … protection on … ntdll.dll … noexec filesystem?` on devices that enforce Android's app memory rules, such as a Pixel 9 Pro. Every remaining source of hard links was also audited. Turnip graphics now say at once when a device has no Adreno GPU ([cause and qualification](docs/CLIENT-PREFIX-0.3.2.md)). 0.3.2 installs over 0.3.0 and 0.3.1 and keeps your world.
 
 **Client start fix (0.3.1).** The client no longer stops with `xauth: error in locking authority file` on devices that deny apps hard links, such as a Pixel 9 Pro on Android 17. Starting the display now needs no hard links, and the client runtime emulates them like the Realm runtime ([cause and qualification](docs/CLIENT-DISPLAY-0.3.1.md)). 0.3.1 installs over 0.3.0 and keeps your world.
 
@@ -156,9 +160,9 @@ A standalone ARM64 Android launcher for **Ultima Memento + the imported Windows 
 
 ## First test on the AYN Thor
 
-1. Install the APK. Open **Realm → Realm setup & updates → Install realm runtime**, then **Open runtime → Prepare Mono compiler**. These first downloads require internet.
-2. In step 2, select **Upstream** (the default, `Jascen/ultima-memento`), **My source** (`Russianranger/ultima-memento`), or a custom public HTTPS Git repository. Use **Pull & compile** with `main`, a tag or a commit SHA. The staged source and compiled revision appear separately. For offline server setup, **Import server source ZIP**, then explicitly **Compile staged server source** after preparing Mono and importing the complete client.
-3. In **Client → Client setup & import**, import your **complete Windows Memento client folder or ZIP**, including `TazUO.exe` (or `ClassicUO.exe`), its DLL/runtimeconfig, and the Memento asset directory. ZIPs may contain an outer folder. Include exactly one client and one asset directory with `tiledata.mul`, `cliloc.enu`, and `map0.mul`. Your imported settings, client version, credentials and plugins are retained; the server address and asset path are prepared for this app.
+1. Install the APK. Open **Build** and follow its steps in order, starting with **Install realm runtime** and **Prepare Mono compiler**. These first downloads require internet.
+2. In step 3, select **Upstream** (the default, `Jascen/ultima-memento`), **My source** (`Russianranger/ultima-memento`), or a custom public HTTPS Git repository. Use **Pull & compile** with `main`, a tag or a commit SHA. The staged source and compiled revision appear separately. For offline server setup, **Import server source ZIP**, then explicitly **Compile staged server source** after preparing Mono and importing the complete client.
+3. In **Build → Import your Memento client**, import your **complete Windows Memento client folder or ZIP**, including `TazUO.exe` (or `ClassicUO.exe`), its DLL/runtimeconfig, and the Memento asset directory. ZIPs may contain an outer folder. Include exactly one client and one asset directory with `tiledata.mul`, `cliloc.enu`, and `map0.mul`. Your imported settings, client version, credentials and plugins are retained; the server address and asset path are prepared for this app.
 4. Select **Install FEX runtime**, then **Prepare required .NET**. The app detects the required version and x64/x86 architecture and downloads Microsoft's matching portable runtime with SHA-512 verification. A self-contained client uses its included runtime.
 5. Tap **Start server** at the top. Wait for **ONLINE**; first-start script compilation can take several minutes. If it fails, read `server.log` in Journal.
 6. Tap **Play Memento** with **Turnip 26 · Vulkan**, **1280×720**, **Native Surface**, **30 FPS**, WASAPI audio and client acceleration enabled. Use **Client options → Test Wine desktop** if client startup fails. The gear menu provides keyboard, Esc, mappings and return to the launcher.
