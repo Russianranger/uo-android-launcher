@@ -13,6 +13,7 @@ assert hashlib.sha256(files['assets/libasound_module_pcm_trasc.so'].read_bytes()
 presentation=json.loads(files['assets/presentation-bundle.json'].read_text())
 assert presentation['metadata_cache']==1
 assert presentation['dirty_regions']==1
+assert presentation['capture_on_change']==1
 assert hashlib.sha256(files['assets/x11-frame-bridge'].read_bytes()).hexdigest()==presentation['sha256']
 updated=archive.with_suffix('.new.zip')
 with zipfile.ZipFile(archive) as source,zipfile.ZipFile(updated,'w',zipfile.ZIP_DEFLATED) as dest:

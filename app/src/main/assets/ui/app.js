@@ -52,8 +52,8 @@ function applyCompanionOptions(value){
     shortcutLabels.forEach((input,i)=>input.value=shortcutLabel(labels[i]));
     renderCompanion();
 }
-function options(mode='client'){return{...companionOptions(),runtime_backend:'fex-arm64ec-1',pacing_revision:1,mode,renderer:$('renderer').value,resolution:$('resolution').value,presentation_mode:$('presentation').value,dirty_regions:$('dirty-regions').checked,display_fps:Number($('fps').value),audio:$('audio').checked,smooth_audio:$('smooth-audio').checked,music_cache:$('music-cache').checked,frame_budget:$('frame-budget').checked,map_metadata_cache:$('map-metadata-cache').checked,audio_driver:$('audio-driver').value,proot_acceleration:$('client-acceleration').checked,gump_space:$('gump-space').checked,managed_diagnostics:$('managed-diagnostics').checked,render_trace:$('render-trace').checked,sdl_graphics_fixes:$('sdl-graphics-fixes').checked,cold_trace:$('cold-trace').checked,mali_angle:$('mali-angle').checked};}
-try{const v=JSON.parse(localStorage.getItem('launch')||'{}');if(['wasapi','directsound'].includes(v.audio_driver))$('audio-driver').value=v.audio_driver;$('client-acceleration').checked=v.proot_acceleration!==false;$('music-cache').checked=v.music_cache!==false;$('frame-budget').checked=v.frame_budget!==false;$('map-metadata-cache').checked=v.map_metadata_cache!==false;$('smooth-audio').checked=v.smooth_audio!==false;$('dirty-regions').checked=v.dirty_regions!==false;}catch(_){}
+function options(mode='client'){return{...companionOptions(),runtime_backend:'fex-arm64ec-1',pacing_revision:1,mode,renderer:$('renderer').value,resolution:$('resolution').value,presentation_mode:$('presentation').value,dirty_regions:$('dirty-regions').checked,display_fps:Number($('fps').value),audio:$('audio').checked,smooth_audio:$('smooth-audio').checked,music_cache:$('music-cache').checked,frame_budget:$('frame-budget').checked,map_metadata_cache:$('map-metadata-cache').checked,audio_driver:$('audio-driver').value,proot_acceleration:$('client-acceleration').checked,gump_space:$('gump-space').checked,managed_diagnostics:$('managed-diagnostics').checked,render_trace:$('render-trace').checked,sdl_graphics_fixes:$('sdl-graphics-fixes').checked,cold_trace:$('cold-trace').checked,mali_angle:$('mali-angle').checked,turnip_present:$('turnip-present').checked,capture_on_change:$('capture-on-change').checked};}
+try{const v=JSON.parse(localStorage.getItem('launch')||'{}');if(['wasapi','directsound'].includes(v.audio_driver))$('audio-driver').value=v.audio_driver;$('client-acceleration').checked=v.proot_acceleration!==false;$('music-cache').checked=v.music_cache!==false;$('frame-budget').checked=v.frame_budget!==false;$('map-metadata-cache').checked=v.map_metadata_cache!==false;$('smooth-audio').checked=v.smooth_audio!==false;$('dirty-regions').checked=v.dirty_regions!==false;$('capture-on-change').checked=v.capture_on_change!==false;}catch(_){}
 function saveOptions(){localStorage.setItem('launch',JSON.stringify(options()));}
 try{const v=JSON.parse(localStorage.getItem('launch')||'{}');for(const [key,id]of[['renderer','renderer'],['resolution','resolution'],['presentation_mode','presentation'],['display_fps','fps']])if(v[key]&&(key!=='renderer'||v.runtime_backend==='fex-arm64ec-1')&&(key!=='display_fps'||v.pacing_revision===1))$(id).value=v[key];if(typeof v.audio==='boolean')$('audio').checked=v.audio;}catch(_){}
 try{const v=JSON.parse(localStorage.getItem('launch')||'{}');$('gump-space').checked=$('resolution').value==='1280x720'&&v.gump_space!==false;}catch(_){}
@@ -62,6 +62,7 @@ try{const v=JSON.parse(localStorage.getItem('launch')||'{}');$('managed-diagnost
 try{const v=JSON.parse(localStorage.getItem('launch')||'{}');$('sdl-graphics-fixes').checked=v.runtime_backend==='fex-arm64ec-1'&&v.sdl_graphics_fixes===true;}catch(_){}
 try{const v=JSON.parse(localStorage.getItem('launch')||'{}');$('cold-trace').checked=v.runtime_backend==='fex-arm64ec-1'&&v.cold_trace===true;}catch(_){}
 try{const v=JSON.parse(localStorage.getItem('launch')||'{}');$('mali-angle').checked=v.mali_angle===true;}catch(_){}
+try{const v=JSON.parse(localStorage.getItem('launch')||'{}');$('turnip-present').checked=v.turnip_present===true;}catch(_){}
 try{applyCompanionOptions(JSON.parse(localStorage.getItem('launch')||'{}'));}catch(_){applyCompanionOptions({});}
 for(const id of ['companion-enabled','companion-page','companion-vitals','companion-hz']){
     $(id).addEventListener('change',()=>{renderCompanion();saveOptions();});
@@ -69,8 +70,9 @@ for(const id of ['companion-enabled','companion-page','companion-vitals','compan
 $('frame-budget').addEventListener('change',renderCompanion);
 $('gump-space').addEventListener('change',()=>{if($('gump-space').checked)$('resolution').value='1280x720';saveOptions();});
 $('resolution').addEventListener('change',()=>{if($('resolution').value!=='1280x720')$('gump-space').checked=false;saveOptions();});
-for(const id of['renderer','presentation','dirty-regions','fps','audio','audio-driver','smooth-audio','client-acceleration','frame-budget','map-metadata-cache','music-cache','sdl-graphics-fixes','render-trace','managed-diagnostics','cold-trace'])$(id).addEventListener('change',saveOptions);
+for(const id of['renderer','presentation','dirty-regions','capture-on-change','fps','audio','audio-driver','smooth-audio','client-acceleration','frame-budget','map-metadata-cache','music-cache','sdl-graphics-fixes','render-trace','managed-diagnostics','cold-trace'])$(id).addEventListener('change',saveOptions);
 $('mali-angle').addEventListener('change',()=>{if($('mali-angle').checked)$('renderer').value='virgl';saveOptions();renderGraphicsOptions();});
+$('turnip-present').addEventListener('change',()=>{saveOptions();renderGraphicsOptions();});
 $('renderer').addEventListener('change',()=>renderGraphicsOptions());
 function renderGraphicsOptions(){
     // Turnip needs an Adreno GPU. Phones without one start on VirGL and may opt into ANGLE.
@@ -81,6 +83,15 @@ function renderGraphicsOptions(){
     if(!gpu.adreno&&$('renderer').value==='turnip'){
         $('renderer').value='virgl';saveOptions();
         notice('This phone has no Adreno GPU for Turnip, so graphics switched to VirGL. Experimental Mali support is in Client options.');
+    }
+    // Adreno phones may opt into the asynchronous Turnip presenter.
+    $('turnip-options').hidden=gpu.adreno!==true;
+    if(gpu.adreno===true){
+        const report=clientState.launch&&clientState.launch.turnip_present;
+        let status=$('turnip-present').checked&&$('renderer').value!=='turnip'?'Applies only to Turnip graphics.':'';
+        if(!status&&report&&typeof report.active==='boolean')
+            status=report.active?'Last launch: faster frame delivery on.':report.requested&&report.reason?'Last launch: off. '+report.reason+'.':'Last launch: the driver’s own frame delivery.';
+        if($('turnip-present-status').textContent!==status)$('turnip-present-status').textContent=status;
     }
     const offered=!gpu.adreno&&gpu.angle===true;
     $('mali-options').hidden=!offered;

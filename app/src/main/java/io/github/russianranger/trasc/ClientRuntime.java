@@ -112,6 +112,9 @@ final class ClientRuntime {
             request.put("map_metadata_cache",options.optBoolean("map_metadata_cache",true));
             request.put("smooth_audio",options.optBoolean("smooth_audio",true));
             request.put("dirty_regions",options.optBoolean("dirty_regions",true));
+            // Asynchronous Turnip presenter: opt-in, and only meaningful for Turnip.
+            request.put("turnip_present",renderer.equals("turnip")&&options.optBoolean("turnip_present",false));
+            request.put("capture_on_change",options.optBoolean("capture_on_change",true));
             boolean fexOptions=RUNTIME_ID.equals(options.optString("runtime_backend"));
             request.put("runtime_backend",RUNTIME_ID);
             companionEnabled = mode.equals("client") && fexOptions && Boolean.TRUE.equals(options.opt("companion_enabled"));

@@ -125,7 +125,7 @@ jobs:
             runtime-work/map-metadata-fixture/logs/
             runtime-work/vulkan-trace/logs/
   fex-runtime:
-    needs: [graphics-diagnostics]
+    needs: [graphics-diagnostics, turnip-present]
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
     steps:
@@ -149,6 +149,14 @@ jobs:
         with:
           name: graphics-diagnostics
           path: backend-assets
+      - uses: actions/download-artifact@v4
+        with:
+          name: turnip-present
+          path: backend-assets
+      - uses: actions/download-artifact@v4
+        with:
+          name: turnip-present-tests
+          path: runtime-work/turnip-present
       - name: Verify retained runtime on ARM64 and PRoot
         run: bash scripts/check-fex-runtime.sh
       - name: Make container diagnostics readable by the artifact uploader
@@ -241,6 +249,40 @@ jobs:
             backend-assets/libmemento-vulkan-trace.so
             backend-assets/vulkan-trace-bundle.json
             backend-assets/vulkan-trace-notices.txt
+  turnip-present:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the asynchronous Turnip presenter for the client runtime
+        run: bash scripts/build-turnip-present.sh
+      - name: Exercise it on lavapipe with TigerVNC, Khronos validation and sanitizers
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y libvulkan-dev mesa-vulkan-drivers vulkan-validationlayers libxcb1-dev libxcb-shm0-dev libx11-dev tigervnc-standalone-server
+          # The shipped layer needs only libc and exports only the loader entry point.
+          readelf -h backend-assets/libmemento-turnip-present.so | grep -q 'Machine:.*AArch64'
+          readelf -d backend-assets/libmemento-turnip-present.so | grep NEEDED
+          if readelf -d backend-assets/libmemento-turnip-present.so | grep NEEDED | grep -q -i -E 'xcb|X11|vulkan'; then exit 1; fi
+          test "$(nm -D --defined-only backend-assets/libmemento-turnip-present.so | grep -c ' T ')" -eq 1
+          nm -D --defined-only backend-assets/libmemento-turnip-present.so | grep -q ' T vkNegotiateLoaderLayerInterfaceVersion$'
+          bash scripts/check-turnip-present.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: turnip-present-verification
+          path: runtime-work/turnip-present/logs/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: turnip-present
+          path: |
+            backend-assets/libmemento-turnip-present.so
+            backend-assets/turnip-present-bundle.json
+            backend-assets/turnip-present-notices.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: turnip-present-tests
+          path: runtime-work/turnip-present/turnip-present-probe
   execmod-fallback:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 10
@@ -322,7 +364,7 @@ jobs:
             backend-assets/presentation-bundle.json
             backend-assets/presentation-notices.txt
   apk:
-    needs: [audio-bridge, presentation-bridge, graphics-diagnostics, execmod-fallback, mali-graphics]
+    needs: [audio-bridge, presentation-bridge, graphics-diagnostics, execmod-fallback, mali-graphics, turnip-present]
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -362,6 +404,10 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: execmod-fallback
+          path: backend-assets
+      - uses: actions/download-artifact@v4
+        with:
+          name: turnip-present
           path: backend-assets
       - uses: actions/download-artifact@v4
         with:
@@ -436,6 +482,19 @@ jobs:
           grep -q assets/realm_sources.py runtime-work/apk-files.txt
           grep -q assets/ui/setup-session.js runtime-work/apk-files.txt
           grep -q assets/ui/build.js runtime-work/apk-files.txt
+          for asset in libmemento-turnip-present.so turnip-present-bundle.json client_turnip_present.py client_presentation.py; do
+            grep -q "assets/$asset" runtime-work/apk-files.txt
+          done
+          python3 - <<'PY'
+          import hashlib, json, zipfile
+          with zipfile.ZipFile('app/build/outputs/apk/debug/app-debug.apk') as apk:
+              bundle = json.loads(apk.read('assets/turnip-present-bundle.json'))
+              assert bundle['format'] == 1 and bundle['revision'] == 1, bundle
+              assert hashlib.sha256(apk.read('assets/libmemento-turnip-present.so')).hexdigest() == bundle['sha256'], bundle
+              bridge = json.loads(apk.read('assets/presentation-bundle.json'))
+              assert bridge['capture_on_change'] == 1, bridge
+          print('Packaged Turnip presenter and change-timed capture verified')
+          PY
           for lib in libvirgl-server.so libvirgl-angle-server.so libEGL_angle.so libGLESv2_angle.so; do
             grep -q "lib/arm64-v8a/$lib" runtime-work/apk-files.txt
           done
@@ -443,7 +502,7 @@ jobs:
           for tab in realm client saves journal; do
             grep -q "assets/ui/background-$tab.png" runtime-work/apk-files.txt
           done
-          grep -q "versionCode='48'" runtime-work/badging.txt
+          grep -q "versionCode='49'" runtime-work/badging.txt
       - name: Identify branch APK update compatibility
         if: github.ref != 'refs/heads/main'
         run: |
@@ -492,16 +551,16 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          mv dist/app/build/outputs/apk/debug/app-debug.apk dist/UO-Memento-Mobile-0.4.0.apk
+          mv dist/app/build/outputs/apk/debug/app-debug.apk dist/UO-Memento-Mobile-0.4.1.apk
           mv dist/runtime-work/downloads/runtime-bridges.zip dist/runtime-bridges.zip
           curl -fL --retry 3 https://github.com/Russianranger/uo-android-launcher/releases/download/v0.1.0/runtime-corresponding-sources.tar.gz -o dist/runtime-corresponding-sources.tar.gz
           echo '492043660b1370e1910c8b8ca2b93be1f637f4929034f575591f14e67e015243  dist/runtime-corresponding-sources.tar.gz' | sha256sum --check
           cp scripts/recover-preview.py dist/recover-preview.py
-          cp docs/UO-Memento-Mobile-0.4.0-Instructions.txt dist/
-          git archive --format=zip --output=dist/UO-Memento-Mobile-0.4.0-source.zip HEAD
-          (cd dist && sha256sum UO-Memento-Mobile-0.4.0.apk UO-Memento-Mobile-0.4.0-source.zip UO-Memento-Mobile-0.4.0-Instructions.txt runtime-bridges.zip runtime-corresponding-sources.tar.gz client-runtime-arm64.tar.gz client-runtime-manifest.json wine-arm64ec-source.tar.gz fex-2510-source-with-submodules.tar.gz recover-preview.py) > dist/SHA256SUMS.txt
-          if ! gh release view v0.4.0 >/dev/null 2>&1; then
-            gh release create v0.4.0 --target "$GITHUB_SHA" --draft --prerelease=false --title 'UO Memento Mobile 0.4.0 — Guided Build tab and experimental Mali graphics' --notes-file docs/RELEASE-NOTES.md
+          cp docs/UO-Memento-Mobile-0.4.1-Instructions.txt dist/
+          git archive --format=zip --output=dist/UO-Memento-Mobile-0.4.1-source.zip HEAD
+          (cd dist && sha256sum UO-Memento-Mobile-0.4.1.apk UO-Memento-Mobile-0.4.1-source.zip UO-Memento-Mobile-0.4.1-Instructions.txt runtime-bridges.zip runtime-corresponding-sources.tar.gz client-runtime-arm64.tar.gz client-runtime-manifest.json wine-arm64ec-source.tar.gz fex-2510-source-with-submodules.tar.gz recover-preview.py) > dist/SHA256SUMS.txt
+          if ! gh release view v0.4.1 >/dev/null 2>&1; then
+            gh release create v0.4.1 --target "$GITHUB_SHA" --draft --prerelease=false --title 'UO Memento Mobile 0.4.1 — Faster Turnip frame delivery and change-timed capture' --notes-file docs/RELEASE-NOTES.md
           fi
-          gh release upload v0.4.0 dist/UO-Memento-Mobile-0.4.0.apk dist/UO-Memento-Mobile-0.4.0-source.zip dist/UO-Memento-Mobile-0.4.0-Instructions.txt dist/runtime-bridges.zip dist/runtime-corresponding-sources.tar.gz dist/SHA256SUMS.txt dist/recover-preview.py dist/client-runtime-arm64.tar.gz dist/client-runtime-manifest.json dist/wine-arm64ec-source.tar.gz dist/fex-2510-source-with-submodules.tar.gz --clobber
-          gh release edit v0.4.0 --target "$GITHUB_SHA" --draft=false --prerelease=false --latest
+          gh release upload v0.4.1 dist/UO-Memento-Mobile-0.4.1.apk dist/UO-Memento-Mobile-0.4.1-source.zip dist/UO-Memento-Mobile-0.4.1-Instructions.txt dist/runtime-bridges.zip dist/runtime-corresponding-sources.tar.gz dist/SHA256SUMS.txt dist/recover-preview.py dist/client-runtime-arm64.tar.gz dist/client-runtime-manifest.json dist/wine-arm64ec-source.tar.gz dist/fex-2510-source-with-submodules.tar.gz --clobber
+          gh release edit v0.4.1 --target "$GITHUB_SHA" --draft=false --prerelease=false --latest

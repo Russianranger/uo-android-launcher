@@ -20,7 +20,7 @@ const settingsFixture=JSON.parse(require('child_process').execFileSync('python3'
    if(op==='session_play'&&window.sessionFailure){setTimeout(()=>window.nativeReply(id,{ok:false,error:window.sessionFailure}),0);return;}
    if(op==='client_start'||op==='session_play')window.clientActive=true;
    if(op==='native_state')result={alive:true,installed:true,status:'Realm runtime ready',version:'0.2.16',free_bytes:24*1073741824,...(window.setupReport?{setup:structuredClone(window.setupReport)}:{}),...window.nativeReport};
-   if(op==='client_native_state')result={alive:!!window.clientActive,display_ready:!!window.clientActive,installed:true,status:'TazUO is ready to launch.',...(window.gpuReport?{gpu:structuredClone(window.gpuReport)}:{}),launch:{sdl_graphics:window.graphicsReport,companion:window.companionReport,...(typeof window.maliLaunch==='boolean'?{mali_angle:window.maliLaunch}:{})}};
+   if(op==='client_native_state')result={alive:!!window.clientActive,display_ready:!!window.clientActive,installed:true,status:'TazUO is ready to launch.',...(window.gpuReport?{gpu:structuredClone(window.gpuReport)}:{}),launch:{sdl_graphics:window.graphicsReport,companion:window.companionReport,...(typeof window.maliLaunch==='boolean'?{mali_angle:window.maliLaunch}:{}),...(window.turnipLaunch?{turnip_present:structuredClone(window.turnipLaunch)}:{})}};
    if(op==='state')result={running:false,ready:false,build:{revision:'916d1ec666376ef44366c986befa3200deb93eb0',ref:'main'},server_source:window.serverSource||null,client:{executable:'Client/TazUO.exe',architecture:'x64',dotnet_version:'10.0.0'},jobs:[],...window.realmReport};
    if(op==='state')result.jobs=[...result.jobs,...window.mockJobs];
    if(op==='backups')result={entries:window.backupReport,total_bytes:window.backupReport.reduce((sum,entry)=>sum+entry.bytes,0)};
@@ -398,7 +398,34 @@ const settingsFixture=JSON.parse(require('child_process').execFileSync('python3'
  await page.reload();await page.locator('[data-tab="client"]').click();await page.locator('#client-options > summary').click();
  await page.waitForTimeout(400);
  if(await page.locator('#mali-options').isVisible()||await page.locator('#renderer option[value="turnip"]').evaluate(option=>option.disabled))throw Error('Adreno phones must keep Turnip and never see Mali support');
- await page.evaluate(()=>{localStorage.removeItem('mock-gpu');window.maliLaunch=undefined;});
+ // Faster Turnip frame delivery: Adreno only, opt-in, sent with Turnip launches. Capture on change defaults on.
+ if(!await page.locator('#turnip-options').isVisible())throw Error('Adreno phones should see faster Turnip frame delivery');
+ if(await page.locator('#turnip-present').isChecked()||await page.evaluate(()=>options().turnip_present!==false))throw Error('Faster Turnip frame delivery must be opt-in');
+ if(!await page.locator('#capture-on-change').isChecked()||await page.evaluate(()=>options().capture_on_change!==true))throw Error('Capture on change should default on');
+ await page.locator('#renderer').selectOption('turnip');
+ await page.locator('#turnip-present').check();
+ await page.locator('#capture-on-change').uncheck();
+ if(!await page.evaluate(()=>{const v=JSON.parse(localStorage.getItem('launch'));return v.turnip_present===true&&v.capture_on_change===false;}))throw Error('Presentation choices were not saved');
+ await page.locator('#renderer').selectOption('virgl');
+ if(!await page.locator('#turnip-present-status').textContent().then(text=>text.includes('only to Turnip')))throw Error('Faster delivery should say it applies only to Turnip');
+ await page.locator('#renderer').selectOption('turnip');
+ await page.evaluate(()=>{window.calls=[];});
+ await page.locator('[data-action="client_start"]').click();
+ await page.waitForFunction(()=>window.calls.some(c=>c.op==='client_start'&&c.args.turnip_present===true&&c.args.capture_on_change===false&&c.args.renderer==='turnip'));
+ await page.evaluate(async()=>{window.clientActive=false;window.turnipLaunch={requested:true,active:true};await refresh();});
+ await page.waitForFunction(()=>document.getElementById('turnip-present-status').textContent.includes('faster frame delivery on'));
+ await page.evaluate(async()=>{window.turnipLaunch={requested:true,active:false,reason:'Faster Turnip frame delivery is missing from this APK'};await refresh();});
+ await page.waitForFunction(()=>document.getElementById('turnip-present-status').textContent.includes('missing from this APK'));
+ await page.locator('#turnip-options').screenshot({path:'ui-reports/turnip-option-phone.png'});
+ await page.reload();await page.locator('[data-tab="client"]').click();await page.locator('#client-options > summary').click();
+ await page.waitForTimeout(300);
+ if(!await page.locator('#turnip-present').isChecked()||await page.locator('#capture-on-change').isChecked())throw Error('Presentation choices did not persist');
+ await page.locator('#capture-on-change').check();await page.locator('#turnip-present').uncheck();
+ await page.evaluate(()=>{localStorage.setItem('mock-gpu',JSON.stringify({adreno:false,mali:true,angle:true}));});
+ await page.reload();await page.locator('[data-tab="client"]').click();await page.locator('#client-options > summary').click();
+ await page.waitForTimeout(300);
+ if(await page.locator('#turnip-options').isVisible())throw Error('Phones without Adreno must not see the Turnip option');
+ await page.evaluate(()=>{localStorage.removeItem('mock-gpu');window.maliLaunch=undefined;window.turnipLaunch=undefined;});
  // Build: ordered steps, checkmarks read from the native setup report (installed files), foldable finished steps.
  await page.setViewportSize({width:412,height:915});
  await page.evaluate(()=>{localStorage.setItem('mock-setup',JSON.stringify({runtime:true,mono:true,server:true,client:false,client_runtime:false,dotnet:false,next:'client',build:{revision:'916d1ec666376ef44366c986befa3200deb93eb0',ref:'main'}}));});
@@ -440,6 +467,6 @@ const settingsFixture=JSON.parse(require('child_process').execFileSync('python3'
  await page.screenshot({path:'ui-reports/build-complete-phone.png',fullPage:true});
  await page.evaluate(()=>{localStorage.removeItem('mock-setup');});
  if(errors.length)throw Error(errors.join('\n'));
- console.log('Build steps and checkmarks, experimental Mali option, client options, Thor second screen preferences, guarded Play, source selection and offline compile, save-data backups, complete session backup/restore and recovery, settings, and 360px/phone/landscape layouts passed');
+ console.log('Build steps and checkmarks, experimental Mali option, faster Turnip delivery and capture timing options, client options, Thor second screen preferences, guarded Play, source selection and offline compile, save-data backups, complete session backup/restore and recovery, settings, and 360px/phone/landscape layouts passed');
  await browser.close();
 })().catch(e=>{console.error(e);process.exit(1)});

@@ -16,8 +16,10 @@ def start(supervisor):
     mode, fps = options(supervisor.request)
     regions = supervisor.request.get('dirty_regions', True)
     if type(regions) is not bool: raise ValueError('Invalid changed-region option')
+    on_change = supervisor.request.get('capture_on_change', True)
+    if type(on_change) is not bool: raise ValueError('Invalid frame capture option')
     result = {'presentation_requested': mode, 'presentation_active': 'rfb', 'display_target_fps': fps,
-              'dirty_regions_requested': regions}
+              'dirty_regions_requested': regions, 'capture_on_change_requested': on_change}
     if mode == 'rfb': return result
     # A missing/failed prototype does not prevent the game using its current display.
     try:
@@ -27,9 +29,13 @@ def start(supervisor):
         if manifest.get('format') != 1 or binary.is_symlink() or hashlib.sha256(binary.read_bytes()).hexdigest() != manifest['sha256']:
             raise ValueError('Presentation helper failed verification')
         result['dirty_regions_supported'] = manifest.get('dirty_regions') == 1
+        # Capture as soon as X reports a change, at most once per frame
+        # interval; --timer keeps the fixed 30/60 Hz capture for comparison.
+        result['capture_on_change'] = on_change and manifest.get('capture_on_change') == 1
         sock = Path(supervisor.env['XAUTHORITY']).parent/'frames.sock'
         sock.unlink(missing_ok=True)
-        process = supervisor.spawn([str(binary), str(sock), str(fps)], 'client-frame-bridge.log')
+        args = [str(binary), str(sock), str(fps)] + ([] if result['capture_on_change'] else ['--timer'])
+        process = supervisor.spawn(args, 'client-frame-bridge.log')
         for _ in range(30):
             if process.poll() is not None: raise RuntimeError('Presentation helper exited; see client-frame-bridge.log')
             if sock.exists():

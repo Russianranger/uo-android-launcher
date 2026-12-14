@@ -17,6 +17,7 @@ import client_frame_budget
 import client_atlas_uploads
 import client_cold_trace
 import client_map_metadata
+import client_turnip_present
 import client_runtime
 import client_prefix
 from client_health import ClientHealth, prepare_render_progress
@@ -118,12 +119,15 @@ class Supervisor:
         for key in list(self.env):
             if key.startswith('MEMENTO_COMPANION_'):
                 self.env.pop(key)
-        if client_cold_trace.LAYER in self.env.get('VK_INSTANCE_LAYERS','').split(':'):
+        inherited=self.env.get('VK_INSTANCE_LAYERS','').split(':')
+        if client_cold_trace.LAYER in inherited or client_turnip_present.LAYER in inherited:
             self.env.pop('VK_INSTANCE_LAYERS',None)
             self.env.pop('VK_LAYER_PATH',None)
+        self.env.pop('MEMENTO_TURNIP_PRESENT_DISABLE',None)
         if not isinstance(request.get('cold_trace',False),bool):raise ValueError('Invalid cold-load diagnostics option')
         if not isinstance(request.get('map_metadata_cache',True),bool):raise ValueError('Invalid map metadata cache option')
         if not isinstance(request.get('mali_angle',False),bool):raise ValueError('Invalid experimental Mali graphics option')
+        if not isinstance(request.get('turnip_present',False),bool):raise ValueError('Invalid faster Turnip presentation option')
         audio_driver=request.get('audio_driver','wasapi')
         if audio_driver not in ('wasapi','directsound'):raise ValueError('Invalid audio driver')
         # SDL 3 uses AUDIO_DRIVER; SDL 2 and SDL 3's legacy alias use
@@ -277,6 +281,9 @@ class Supervisor:
             observed.update(report['map_metadata_cache']['active_sha256'])
         self.update(cold_trace=report['cold_trace'])
         self.update(map_metadata_cache=report['map_metadata_cache'])
+        report['turnip_present']=client_turnip_present.prepare(self.root,SESSION,self.request.get('turnip_present',False),
+            self.request['renderer'])
+        self.update(turnip_present=report['turnip_present'])
         self.update(sdl_graphics=report['sdl_graphics'],render_trace=report['render_trace'],music_cache=report['music_cache'],frame_budget=report['frame_budget'],atlas_uploads=report['atlas_uploads'])
         renderer_settings(CLIENT,info,self.request['renderer'])
         report['pacing']=frame_settings(CLIENT,info,self.request['display_fps'])
@@ -343,6 +350,8 @@ class Supervisor:
             env['MEMENTO_COLD_TRACE']='1'
             env['VK_LAYER_PATH']=self.status['cold_trace']['layer_path']
             env['VK_INSTANCE_LAYERS']=client_cold_trace.LAYER
+        # After the observer, so its timings describe what the game sees.
+        client_turnip_present.environment(env,self.status.get('turnip_present',{}))
         self.companion_environment(env)
         env['WINEDEBUG']='-all,err+all,trace+loaddll'
         write_json(LOGS/'client-compatibility.json',{
@@ -356,6 +365,8 @@ class Supervisor:
             'atlas_uploads':self.status.get('atlas_uploads',{}),
             'cold_trace':self.status.get('cold_trace',{}),
             'map_metadata_cache':self.status.get('map_metadata_cache',{}),
+            'turnip_present':self.status.get('turnip_present',{}),
+            'vulkan_layers':env.get('VK_INSTANCE_LAYERS',''),
             'attempt_started_utc':self.status['attempt_started_utc'],
             'environment':{key:env[key] for key in ('WINEDEBUG','WINEDLLOVERRIDES','WINEARCH','SDL_AUDIO_DRIVER','SDL_AUDIODRIVER')},
             'proot_acceleration_requested':self.status['proot_acceleration_requested'],

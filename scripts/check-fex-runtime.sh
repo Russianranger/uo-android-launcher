@@ -36,6 +36,15 @@ cp native/execmod/memento-execmod.c tests/execmod-model.c "$probe/execmod-src/"
 cp backend/client_runtime.py "$probe/client_runtime.py"
 mkdir -p "$probe/backend"
 cp backend/*.py "$probe/backend/"
+mkdir -p "$probe/present-layer"
+cp backend-assets/libmemento-turnip-present.so "$probe/present-layer/"
+cp runtime-work/turnip-present/turnip-present-probe "$probe/present-layer/probe"
+chmod +x "$probe/present-layer/probe"
+python3 - <<'PY'
+from pathlib import Path
+import json
+Path('runtime-work/fex/present-layer/present.json').write_text(json.dumps({'file_format_version':'1.0.0','layer':{'name':'VK_LAYER_MEMENTO_turnip_present','type':'GLOBAL','library_path':'/check/present-layer/libmemento-turnip-present.so','api_version':'1.3.0','implementation_version':'1','description':'Memento asynchronous X11 presentation for Turnip'}})+'\n')
+PY
 mkdir -p "$probe/trace-layer"
 cp backend-assets/libmemento-vulkan-trace.so "$probe/trace-layer/"
 python3 - <<'PY'
@@ -106,6 +115,22 @@ grep -q FNA_VULKAN_LIFETIME_OK /check/logs/graphics.log
 MEMENTO_VULKAN_LIFETIME_DEBUG=1 FNA3D_FORCE_DRIVER=Vulkan SDL_GPU_DRIVER=vulkan VK_LAYER_PATH=/check/trace-layer VK_INSTANCE_LAYERS=VK_LAYER_MEMENTO_cold_trace timeout 180 /opt/wine/bin/wine /check/graphics/probe.exe >/check/logs/graphics-observed.log 2>&1
 grep -q FNA_VULKAN_LIFETIME_OK /check/logs/graphics-observed.log
 grep -q VULKAN_TRACE_ACTIVE /check/logs/graphics-observed.log
+# The asynchronous Turnip presenter under Wine/FEX: Wine's Xlib surface, SDL's
+# swapchain recreation on every resize, alone and below the cold-load observer.
+present_layer="VK_LAYER_PATH=/check/present-layer VK_INSTANCE_LAYERS=VK_LAYER_MEMENTO_turnip_present"
+env $present_layer FNA3D_FORCE_DRIVER=Vulkan SDL_GPU_DRIVER=vulkan timeout 180 /opt/wine/bin/wine /check/graphics/probe.exe >/check/logs/graphics-present.log 2>&1
+grep -q FNA_VULKAN_LIFETIME_OK /check/logs/graphics-present.log
+grep -q 'TURNIP_PRESENT_ACTIVE.* shm=1' /check/logs/graphics-present.log
+if grep -E 'TURNIP_PRESENT_(PASSTHROUGH|X_ERROR|DEVICE_LOST)' /check/logs/graphics-present.log; then exit 1; fi
+env VK_LAYER_PATH=/check/trace-layer:/check/present-layer VK_INSTANCE_LAYERS=VK_LAYER_MEMENTO_cold_trace:VK_LAYER_MEMENTO_turnip_present \
+  FNA3D_FORCE_DRIVER=Vulkan SDL_GPU_DRIVER=vulkan timeout 180 /opt/wine/bin/wine /check/graphics/probe.exe >/check/logs/graphics-present-observed.log 2>&1
+grep -q FNA_VULKAN_LIFETIME_OK /check/logs/graphics-present-observed.log
+grep -q VULKAN_TRACE_ACTIVE /check/logs/graphics-present-observed.log
+grep -q TURNIP_PRESENT_ACTIVE /check/logs/graphics-present-observed.log
+# Pixels read back through the runtime's own TigerVNC 1.12, loader and libxcb.
+env $present_layer PROBE_LAYER=1 timeout 120 /check/present-layer/probe fifo >/check/logs/present-native.log 2>&1
+grep -q TURNIP_PRESENT_PROBE_OK /check/logs/present-native.log
+echo "Turnip presenter in the runtime: $(grep -c TURNIP_PRESENT_ACTIVE /check/logs/graphics-present.log) swapchains; $(grep -m1 TURNIP_PRESENT_ACTIVE /check/logs/graphics-present.log | sed 's/.*extent=/extent=/')"
 MEMENTO_COLD_TRACE=1 DOTNET_STARTUP_HOOKS='Z:\check\trace-layer\Memento.FrameBudget.dll' timeout 120 /opt/wine/bin/wine /check/cold-boundaries/GraphicsBoundaryProbe.exe 'Z:\check\cold-fixture' 'Z:\check\trace-layer\shim.dll' >/check/logs/cold-boundaries.log 2>&1
 grep -q GRAPHICS_BOUNDARY_OK /check/logs/cold-boundaries.log
 grep -q COLD_TRACE_ACTIVE /check/logs/cold-boundaries.log

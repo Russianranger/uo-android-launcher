@@ -28,6 +28,16 @@ grep -q VULKAN_TRACE_ACTIVE /check/logs/proot-graphics-observed.log
 for operation in vkAllocateMemory vkQueueSubmit vkQueuePresentKHR vkWaitForFences; do
   grep -q "op=$operation " /check/logs/proot-graphics-observed.log
 done
+# The Turnip presenter's MIT-SHM segment goes through PRoot's SysV IPC emulation, as on Android.
+VK_LAYER_PATH=/check/present-layer VK_INSTANCE_LAYERS=VK_LAYER_MEMENTO_turnip_present FNA3D_FORCE_DRIVER=Vulkan SDL_GPU_DRIVER=vulkan \
+  timeout 180 /opt/wine/bin/wine /check/graphics/probe.exe >/check/logs/proot-graphics-present.log 2>&1
+grep -q FNA_VULKAN_LIFETIME_OK /check/logs/proot-graphics-present.log
+grep -q 'TURNIP_PRESENT_ACTIVE.* shm=1' /check/logs/proot-graphics-present.log
+if grep -E 'TURNIP_PRESENT_(PASSTHROUGH|X_ERROR|DEVICE_LOST)' /check/logs/proot-graphics-present.log; then exit 1; fi
+VK_LAYER_PATH=/check/present-layer VK_INSTANCE_LAYERS=VK_LAYER_MEMENTO_turnip_present PROBE_LAYER=1 \
+  timeout 120 /check/present-layer/probe fifo >/check/logs/proot-present-native.log 2>&1
+grep -q TURNIP_PRESENT_PROBE_OK /check/logs/proot-present-native.log
+grep -q 'TURNIP_PRESENT_ACTIVE.* shm=1' /check/logs/proot-present-native.log
 MEMENTO_COLD_TRACE=1 DOTNET_STARTUP_HOOKS='Z:\check\trace-layer\Memento.FrameBudget.dll' timeout 120 /opt/wine/bin/wine /check/cold-boundaries/GraphicsBoundaryProbe.exe 'Z:\check\cold-fixture' 'Z:\check\trace-layer\shim.dll' >/check/logs/proot-cold-boundaries.log 2>&1
 grep -q GRAPHICS_BOUNDARY_OK /check/logs/proot-cold-boundaries.log
 for mode in enabled disabled; do

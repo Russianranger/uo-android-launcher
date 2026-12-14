@@ -17,26 +17,34 @@ for attempt in $(seq 1 100); do
   if xrandr >/dev/null 2>&1; then break; fi
   sleep .05
 done
-for mode in shared fallback; do
-  for transport in full regions; do
-    fps=30
-    if [ "$mode-$transport" = fallback-regions ]; then fps=60; fi
-    if ! timeout 30 "$probe/probe" "$bridge" "$probe/frame.sock" "$mode" "$transport" "$fps" 2> "$probe/$mode-$transport.log"; then
-      cat "$probe/$mode-$transport.log" "$probe/xserver.log"; exit 1
-    fi
-    cat "$probe/$mode-$transport.log"
-  done
+# Capture follows changes by default; one run keeps the fixed timer for comparison.
+for run in shared-full shared-regions fallback-full fallback-regions shared-regions-timer; do
+  IFS=- read -r mode transport timing <<<"$run"
+  fps=30
+  if [ "$mode-$transport" = fallback-regions ]; then fps=60; fi
+  if ! timeout 30 "$probe/probe" "$bridge" "$probe/frame.sock" "$mode" "$transport" "$fps" $timing 2> "$probe/$run.log"; then
+    cat "$probe/$run.log" "$probe/xserver.log"; exit 1
+  fi
+  cat "$probe/$run.log"
 done
 python3 - <<'PY'
 import json,pathlib
-for mode in ('shared-full','shared-regions','fallback-full','fallback-regions'):
+for mode in ('shared-full','shared-regions','fallback-full','fallback-regions','shared-regions-timer'):
     reports=[json.loads(x) for x in pathlib.Path(f'runtime-work/presentation-test/{mode}.log').read_text().splitlines() if x.startswith('{')]
     assert reports, mode
-    totals={key:sum(r[key] for r in reports) for key in ('requests','window_queries','cursor_queries','pointer_queries')}
+    timing='timer' if mode.endswith('timer') else 'on_change'
+    assert all(r['capture_timing']==timing for r in reports), (mode,reports)
+    totals={key:sum(r[key] for r in reports) for key in ('requests','window_queries','cursor_queries','pointer_queries','change_waits','change_wakes')}
     assert totals['requests']>=25, totals
     assert totals['window_queries']<totals['requests']//2, totals
     assert totals['cursor_queries']<totals['requests']//2, totals
-    assert totals['pointer_queries']==totals['requests'], totals
+    if timing=='timer':
+        assert totals['pointer_queries']==totals['requests'] and totals['change_waits']==0, totals
+    else:
+        # One extra pointer query follows each wait for a change.
+        assert totals['pointer_queries']==totals['requests']+totals['change_waits'], totals
+        assert totals['change_waits']>=20 and totals['change_wakes']>=(0 if mode=='fallback-regions' else 1), totals
+        print('CAPTURE_ON_CHANGE_OK',mode,{k:totals[k] for k in ('requests','change_waits','change_wakes')})
     frames={key:sum(r[key] for r in reports) for key in ('region_frames','pixel_bytes','full_frame_bytes')}
     if mode.endswith('regions'):
         assert frames['region_frames']>=4 and frames['pixel_bytes']<frames['full_frame_bytes'], frames
