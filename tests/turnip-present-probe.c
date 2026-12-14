@@ -111,6 +111,8 @@ static void make_chain(struct chain *c, VkSwapchainKHR old) {
         .imageSharingMode = VK_SHARING_MODE_EXCLUSIVE, .preTransform = caps.currentTransform,
         .compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR, .presentMode = mode, .clipped = VK_TRUE, .oldSwapchain = old};
     CHECK(vkCreateSwapchainKHR(device, &info, NULL, &c->swapchain));
+    /* A present may still wait on the old semaphores until the queue is idle. */
+    if (c->count) CHECK(vkQueueWaitIdle(queue));
     for (uint32_t i = 0; i < c->count; i++) vkDestroySemaphore(device, c->rendered[i], NULL);
     c->count = 16;
     CHECK(vkGetSwapchainImagesKHR(device, c->swapchain, &c->count, c->images));
